@@ -1,0 +1,20 @@
+{
+  "name": "socialmemory",
+  "interface": {
+    "displayName": "socialmemory"
+  },
+  "plugins": [
+    {
+      "name": "socialmemory",
+      "source": {
+        "source": "local",
+        "path": "./plugins/socialmemory"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Productivity"
+    }
+  ]
+}

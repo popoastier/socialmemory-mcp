@@ -1,0 +1,47 @@
+{
+  "name": "@popoastier/socialmemory-mcp",
+  "version": "0.1.0",
+  "description": "Local MCP connector for socialmemory X likes and bookmarks.",
+  "type": "module",
+  "license": "UNLICENSED",
+  "homepage": "https://socialmemory.dev",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/popoastier/socialmemory-mcp.git"
+  },
+  "bugs": {
+    "url": "https://github.com/popoastier/socialmemory-mcp/issues"
+  },
+  "keywords": [
+    "socialmemory",
+    "mcp",
+    "codex",
+    "claude-code",
+    "x",
+    "bookmarks"
+  ],
+  "bin": {
+    "socialmemory": "src/cli.js",
+    "socialmemory-mcp": "src/index.js"
+  },
+  "files": [
+    ".agents",
+    "plugins",
+    "src",
+    "README.md"
+  ],
+  "scripts": {
+    "check": "node --check src/index.js && node --check src/cli.js && node --check src/api.js && node --check src/credentials.js && node --check src/local-cookies.js && node --check src/validation.js && node --check src/x-sync.js",
+    "test": "node --test tests/*.test.js",
+    "pack:dry-run": "npm pack --dry-run"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.29.0"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "publishConfig": {
+    "access": "public"
+  }
+}

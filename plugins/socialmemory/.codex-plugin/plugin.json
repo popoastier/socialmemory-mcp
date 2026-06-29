@@ -1,0 +1,41 @@
+{
+  "name": "socialmemory",
+  "version": "0.1.0",
+  "description": "Connect Codex to socialmemory for private X likes and bookmarks search through the local MCP connector.",
+  "author": {
+    "name": "socialmemory"
+  },
+  "homepage": "https://socialmemory.dev",
+  "repository": "https://github.com/popoastier/socialmemory-mcp",
+  "license": "UNLICENSED",
+  "keywords": [
+    "socialmemory",
+    "mcp",
+    "codex",
+    "x",
+    "bookmarks",
+    "likes"
+  ],
+  "skills": "./skills/",
+  "mcpServers": "./.mcp.json",
+  "interface": {
+    "displayName": "socialmemory",
+    "shortDescription": "Search private X likes and bookmarks",
+    "longDescription": "Use socialmemory to let Codex search the user's private archive of X likes and bookmarks, read saved posts, append notes, merge tags, check sync status, refresh the archive from the local machine, and create result-set links for multi-post answers.",
+    "developerName": "socialmemory",
+    "category": "Productivity",
+    "capabilities": [
+      "Interactive",
+      "Read",
+      "Write"
+    ],
+    "websiteURL": "https://socialmemory.dev",
+    "defaultPrompt": [
+      "Search my saved X posts about AI agents."
+    ],
+    "composerIcon": "./assets/socialmemory-mark.svg",
+    "logo": "./assets/socialmemory-mark.svg",
+    "brandColor": "#111111",
+    "screenshots": []
+  }
+}

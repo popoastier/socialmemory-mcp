@@ -1,0 +1,22 @@
+{
+  "name": "socialmemory",
+  "displayName": "socialmemory",
+  "version": "0.1.0",
+  "description": "Search a private socialmemory archive of X likes and bookmarks through the local MCP connector.",
+  "author": {
+    "name": "socialmemory"
+  },
+  "homepage": "https://socialmemory.dev",
+  "repository": "https://github.com/popoastier/socialmemory-mcp",
+  "license": "UNLICENSED",
+  "keywords": [
+    "socialmemory",
+    "mcp",
+    "claude-code",
+    "x",
+    "bookmarks",
+    "likes"
+  ],
+  "skills": "./skills/",
+  "mcpServers": "./.mcp.json"
+}
