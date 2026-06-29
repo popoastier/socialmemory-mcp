@@ -14,6 +14,24 @@ It lets local agents such as Codex and Claude Code:
 - create a socialmemory web link that opens exactly the posts returned by the agent
 - check archive and sync status
 
+## Release Guard
+
+Official package identity:
+
+- npm package: `@popoastier/socialmemory-mcp`
+- public repo: `https://github.com/popoastier/socialmemory-mcp`
+- release publisher: `popoastier`
+
+Before publishing, verify:
+
+```bash
+npm whoami
+npm view @popoastier/socialmemory-mcp version
+npm run pack:dry-run
+```
+
+`npm whoami` must return `popoastier`. The package name must stay `@popoastier/socialmemory-mcp`, and the package repository must stay `https://github.com/popoastier/socialmemory-mcp`. Do not publish if the package name, repository URL, or publisher identity is unexpected.
+
 ## Requirements
 
 - Node.js 20 or newer
