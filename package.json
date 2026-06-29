@@ -33,6 +33,7 @@
   "scripts": {
     "check": "node --check src/index.js && node --check src/cli.js && node --check src/api.js && node --check src/credentials.js && node --check src/local-cookies.js && node --check src/validation.js && node --check src/x-sync.js",
     "test": "node --test tests/*.test.js",
+    "release:guard": "node scripts/release-guard.mjs",
     "pack:dry-run": "npm pack --dry-run"
   },
   "dependencies": {

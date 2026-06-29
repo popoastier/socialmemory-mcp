@@ -20,17 +20,18 @@ Official package identity:
 
 - npm package: `@popoastier/socialmemory-mcp`
 - public repo: `https://github.com/popoastier/socialmemory-mcp`
-- release publisher: `popoastier`
+- release path: GitHub workflow in `.github/workflows/publish.yml`
 
-Before publishing, verify:
+Before releasing, verify:
 
 ```bash
-npm whoami
-npm view @popoastier/socialmemory-mcp version
+npm run release:guard
+npm test
+npm run check
 npm run pack:dry-run
 ```
 
-`npm whoami` must return `popoastier`. The package name must stay `@popoastier/socialmemory-mcp`, and the package repository must stay `https://github.com/popoastier/socialmemory-mcp`. Do not publish if the package name, repository URL, or publisher identity is unexpected.
+The package name must stay `@popoastier/socialmemory-mcp`, and the package repository must stay `https://github.com/popoastier/socialmemory-mcp`. Do not publish if the package name, repository URL, or release guard result is unexpected.
 
 ## Requirements
 
