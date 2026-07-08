@@ -1,7 +1,7 @@
 {
   "name": "socialmemory",
-  "version": "0.1.0",
-  "description": "Connect Codex to socialmemory for private X likes and bookmarks search through the local MCP connector.",
+  "version": "0.1.1",
+  "description": "Use saved X likes and bookmarks from socialmemory inside Codex.",
   "author": {
     "name": "socialmemory"
   },

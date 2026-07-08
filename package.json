@@ -1,7 +1,7 @@
 {
   "name": "@popoastier/socialmemory-mcp",
-  "version": "0.1.0",
-  "description": "Local MCP connector for socialmemory X likes and bookmarks.",
+  "version": "0.1.1",
+  "description": "Use saved X likes and bookmarks from socialmemory inside Codex and Claude Code.",
   "type": "module",
   "license": "UNLICENSED",
   "homepage": "https://socialmemory.dev",

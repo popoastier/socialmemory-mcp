@@ -1,6 +1,6 @@
 # @popoastier/socialmemory-mcp
 
-Local MCP connector for socialmemory.
+Use saved X likes and bookmarks from socialmemory inside Codex and Claude Code.
 
 This package covers the Agent Access path for Codex and Claude Code. The web app and Chrome extension are separate product surfaces that use the same socialmemory archive.
 

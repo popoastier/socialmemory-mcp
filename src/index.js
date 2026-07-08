@@ -9,7 +9,7 @@ import { buildSearchAnswer, compactPost, socialmemoryRequest, textResult } from 
 import { clean, normalizeItemIds, normalizeLimit, normalizeMode, normalizeTags } from './validation.js';
 import { syncXMemory } from './x-sync.js';
 
-const SERVER_VERSION = '0.1.0';
+const SERVER_VERSION = '0.1.1';
 
 const server = new Server(
   {

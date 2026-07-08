@@ -1,8 +1,8 @@
 {
   "name": "socialmemory",
   "displayName": "socialmemory",
-  "version": "0.1.0",
-  "description": "Search a private socialmemory archive of X likes and bookmarks through the local MCP connector.",
+  "version": "0.1.1",
+  "description": "Use saved X likes and bookmarks from socialmemory inside Claude Code.",
   "author": {
     "name": "socialmemory"
   },
