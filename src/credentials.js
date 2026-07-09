@@ -285,7 +285,7 @@ export async function loadCredential({
     if (credential) return credential;
   }
 
-  const error = new Error(`socialmemory is not logged in. Run \`socialmemory login\` or set ${ENV_AGENT_TOKEN} as an advanced fallback.`);
+  const error = new Error(`Socialmemory is not logged in. Run \`socialmemory login\` or set ${ENV_AGENT_TOKEN} as an advanced fallback.`);
   error.code = 'MISSING_TOKEN';
   throw error;
 }

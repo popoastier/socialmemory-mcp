@@ -1,4 +1,4 @@
-# socialmemory MCP
+# Socialmemory MCP
 
 ## Release Guard
 

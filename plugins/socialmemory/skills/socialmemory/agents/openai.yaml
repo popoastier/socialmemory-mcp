@@ -1,5 +1,5 @@
 interface:
-  display_name: "socialmemory"
+  display_name: "Socialmemory"
   short_description: "Search saved X likes and bookmarks"
   default_prompt: "Use $socialmemory to find saved X posts about AI agents."
 

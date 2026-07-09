@@ -9,7 +9,7 @@ import { buildSearchAnswer, compactPost, socialmemoryRequest, textResult } from 
 import { clean, normalizeItemIds, normalizeLimit, normalizeMode, normalizeTags } from './validation.js';
 import { syncXMemory } from './x-sync.js';
 
-const SERVER_VERSION = '0.1.1';
+const SERVER_VERSION = '0.1.2';
 
 const server = new Server(
   {
@@ -160,7 +160,7 @@ async function handleAddNote(args = {}) {
   if (!id || !note) throw new Error('Choose a saved post id and a note.');
   const payload = await socialmemoryRequest(`/api/agent/items/${encodeURIComponent(id)}/notes`, {
     method: 'POST',
-    body: { note, agentLabel: 'socialmemory MCP' },
+    body: { note, agentLabel: 'Socialmemory MCP' },
   });
   return textResult({ post: compactPost(payload.item) });
 }
@@ -224,7 +224,7 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
     throw new Error(`Unknown socialmemory tool: ${name}`);
   } catch (error) {
     return textResult({
-      error: error?.message || 'socialmemory tool failed.',
+      error: error?.message || 'Socialmemory tool failed.',
       status: error?.status || null,
     });
   }

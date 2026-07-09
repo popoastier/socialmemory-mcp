@@ -1228,7 +1228,7 @@ export async function syncXMemory({
   }
 
   const syncRunId = start.run?.id;
-  if (!syncRunId) throw new Error('socialmemory did not return a sync run id.');
+  if (!syncRunId) throw new Error('Socialmemory did not return a sync run id.');
 
   const totals = {
     status: 'running',

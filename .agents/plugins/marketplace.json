@@ -1,7 +1,7 @@
 {
   "name": "socialmemory",
   "interface": {
-    "displayName": "socialmemory"
+    "displayName": "Socialmemory"
   },
   "plugins": [
     {

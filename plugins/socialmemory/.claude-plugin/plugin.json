@@ -1,10 +1,10 @@
 {
   "name": "socialmemory",
-  "displayName": "socialmemory",
-  "version": "0.1.1",
+  "displayName": "Socialmemory",
+  "version": "0.1.2",
   "description": "Use saved X likes and bookmarks from socialmemory inside Claude Code.",
   "author": {
-    "name": "socialmemory"
+    "name": "Socialmemory"
   },
   "homepage": "https://socialmemory.dev",
   "repository": "https://github.com/popoastier/socialmemory-mcp",

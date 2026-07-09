@@ -26,7 +26,7 @@ export async function socialmemoryRequest(path, { method = 'GET', body = null, c
     const payload = await response.json().catch(() => ({}));
     const safePayload = sanitizeForOutput(payload, [token]);
     if (!response.ok) {
-      const message = payload?.error || `socialmemory request failed with status ${response.status}.`;
+      const message = payload?.error || `Socialmemory request failed with status ${response.status}.`;
       const error = new Error(sanitizeText(message, [token]));
       error.status = response.status;
       error.payload = safePayload;
@@ -35,7 +35,7 @@ export async function socialmemoryRequest(path, { method = 'GET', body = null, c
     return safePayload;
   } catch (error) {
     if (error?.status) throw error;
-    const safeError = new Error(sanitizeText(error?.message || 'socialmemory request failed.', [token]));
+    const safeError = new Error(sanitizeText(error?.message || 'Socialmemory request failed.', [token]));
     safeError.status = error?.status || null;
     throw safeError;
   }

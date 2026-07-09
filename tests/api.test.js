@@ -31,7 +31,7 @@ test('MCP config fails clearly when the local agent token is missing', async () 
     }),
     (error) => {
       assert.equal(error.code, 'MISSING_TOKEN');
-      assert.match(error.message, /socialmemory is not logged in/);
+      assert.match(error.message, /Socialmemory is not logged in/);
       assert.equal(error.message.includes('xsa_'), false);
       return true;
     },

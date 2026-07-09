@@ -1,6 +1,6 @@
 {
   "name": "@popoastier/socialmemory-mcp",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Use saved X likes and bookmarks from socialmemory inside Codex and Claude Code.",
   "type": "module",
   "license": "UNLICENSED",

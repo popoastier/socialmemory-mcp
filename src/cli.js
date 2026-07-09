@@ -107,7 +107,7 @@ async function postJson(baseUrl, path, body) {
   });
   const payload = await response.json().catch(() => ({}));
   if (!response.ok && response.status !== 202) {
-    throw new Error(sanitizeText(payload?.error || `socialmemory request failed with status ${response.status}.`));
+    throw new Error(sanitizeText(payload?.error || `Socialmemory request failed with status ${response.status}.`));
   }
   return { status: response.status, payload };
 }
@@ -353,7 +353,7 @@ async function commandLogin(flags) {
       deviceCode: start.deviceCode,
     });
     if (status === 202 || payload.pending) continue;
-    if (!payload.token) throw new Error('socialmemory login completed without a token. Try again.');
+    if (!payload.token) throw new Error('The `socialmemory login` command completed without a token. Try again.');
     const saved = await saveStoredCredential({ token: payload.token, baseUrl });
     console.log(`Saved socialmemory credential in ${formatCredentialSource(saved.source)}.`);
     console.log('The token was stored locally and was not printed.');
@@ -639,7 +639,7 @@ export async function commandSetupCodex(flags, {
 
   const firstSync = await ensureFirstFullSync(flags, { statusContextFn, syncFn });
   if (firstSync.status === 'not_logged_in') {
-    console.log('socialmemory login did not finish, so setup could not check or sync your archive.');
+    console.log('The `socialmemory login` command did not finish, so setup could not check or sync your archive.');
     return 1;
   }
   if (firstSync.syncResult?.status === 'success') {
@@ -654,9 +654,9 @@ export async function commandSetupCodex(flags, {
   await statusFn(flags);
   console.log('');
   if (isReadyToSearch(firstSync.payload)) {
-    console.log('Done. socialmemory is installed in Codex and ready to search.');
+    console.log('Done. Socialmemory is installed in Codex and ready to search.');
   } else {
-    console.log('Done. socialmemory is installed in Codex, but your archive is not ready to search yet. Run socialmemory sync --mode full after any current sync finishes.');
+    console.log('Done. Socialmemory is installed in Codex, but your archive is not ready to search yet. Run socialmemory sync --mode full after any current sync finishes.');
   }
   return 0;
 }
@@ -698,7 +698,7 @@ if (isDirectCliRun()) {
   run().then((code) => {
     process.exitCode = code;
   }).catch((error) => {
-    console.error(sanitizeText(error?.message || 'socialmemory command failed.'));
+    console.error(sanitizeText(error?.message || 'Socialmemory command failed.'));
     process.exitCode = 1;
   });
 }

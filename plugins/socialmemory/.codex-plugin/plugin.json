@@ -1,9 +1,9 @@
 {
   "name": "socialmemory",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Use saved X likes and bookmarks from socialmemory inside Codex.",
   "author": {
-    "name": "socialmemory"
+    "name": "Socialmemory"
   },
   "homepage": "https://socialmemory.dev",
   "repository": "https://github.com/popoastier/socialmemory-mcp",
@@ -19,10 +19,10 @@
   "skills": "./skills/",
   "mcpServers": "./.mcp.json",
   "interface": {
-    "displayName": "socialmemory",
+    "displayName": "Socialmemory",
     "shortDescription": "Search private X likes and bookmarks",
     "longDescription": "Use socialmemory to let Codex search the user's private archive of X likes and bookmarks, read saved posts, append notes, merge tags, check sync status, refresh the archive from the local machine, and create result-set links for multi-post answers.",
-    "developerName": "socialmemory",
+    "developerName": "Socialmemory",
     "category": "Productivity",
     "capabilities": [
       "Interactive",

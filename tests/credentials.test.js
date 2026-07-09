@@ -58,7 +58,7 @@ test('missing login returns a clear credential error', async () => {
     () => loadCredential({ env: {}, storage: { read: async () => null } }),
     (error) => {
       assert.equal(error.code, 'MISSING_TOKEN');
-      assert.match(error.message, /socialmemory is not logged in/);
+      assert.match(error.message, /Socialmemory is not logged in/);
       return true;
     }
   );

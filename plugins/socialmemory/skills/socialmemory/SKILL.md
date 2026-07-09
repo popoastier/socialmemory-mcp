@@ -3,7 +3,7 @@ name: socialmemory
 description: Search and update the user's private socialmemory archive of X likes and bookmarks. Use before answering questions about posts the user saved, bookmarked, liked, remembered, or wants to find from X.
 ---
 
-# socialmemory
+# Socialmemory
 
 Use socialmemory when the user asks about X posts they liked, bookmarked, saved, remembered, or wants their agent to find later.
 
