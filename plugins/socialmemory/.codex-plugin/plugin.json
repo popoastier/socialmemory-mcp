@@ -1,6 +1,6 @@
 {
   "name": "socialmemory",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "description": "Use saved X likes and bookmarks from socialmemory inside Codex.",
   "author": {
     "name": "Socialmemory"
@@ -21,7 +21,7 @@
   "interface": {
     "displayName": "Socialmemory",
     "shortDescription": "Search private X likes and bookmarks",
-    "longDescription": "Use socialmemory to let Codex search the user's private archive of X likes and bookmarks, read saved posts, append notes, merge tags, check sync status, refresh the archive from the local machine, and create result-set links for multi-post answers.",
+    "longDescription": "Use socialmemory to let Codex retrieve and inspect candidates from the user's private X likes and bookmarks, batch-read full saved context, append notes, merge tags, check sync status, refresh the archive from the local machine, and create curated result-set links.",
     "developerName": "Socialmemory",
     "category": "Productivity",
     "capabilities": [

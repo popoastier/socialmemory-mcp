@@ -1,6 +1,15 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { clean, normalizeItemIds, normalizeLimit, normalizeMode, normalizeTags } from '../src/validation.js';
+import {
+  clean,
+  normalizeCandidateOffset,
+  normalizeCandidateLimit,
+  normalizeItemIds,
+  normalizeLimit,
+  normalizeMode,
+  normalizeSearchProbes,
+  normalizeTags,
+} from '../src/validation.js';
 
 test('MCP input cleanup keeps requests inside product limits', () => {
   assert.equal(clean('  hello  ', 20), 'hello');
@@ -10,6 +19,15 @@ test('MCP input cleanup keeps requests inside product limits', () => {
   assert.equal(normalizeLimit('bad'), 10);
   assert.equal(normalizeMode('hybrid'), 'hybrid');
   assert.equal(normalizeMode('unknown'), 'keyword');
+  assert.equal(normalizeCandidateLimit(undefined), 30);
+  assert.equal(normalizeCandidateLimit(999), 50);
+  assert.equal(normalizeCandidateOffset(undefined), 0);
+  assert.equal(normalizeCandidateOffset(999), 149);
+  assert.deepEqual(
+    normalizeSearchProbes([' dictation ', '', 'dictation', 'voice typing']),
+    ['dictation', 'voice typing'],
+  );
+  assert.equal(normalizeSearchProbes(Array.from({ length: 12 }, (_, index) => `probe ${index}`)).length, 8);
 });
 
 test('MCP tags and item ids are deduplicated and cleaned', () => {

@@ -19,12 +19,17 @@ test('MCP server metadata version matches the npm package version', async () => 
   assert.match(source, new RegExp(`SERVER_VERSION = '${packageJson.version}'`));
 });
 
-test('MCP search does not create result sets unless opted in', async () => {
+test('MCP search exposes candidates for agent judgment instead of a generated answer', async () => {
   const source = await fs.readFile(new URL('../src/index.js', import.meta.url), 'utf8');
 
-  assert.match(source, /createResultSet: \{ type: 'boolean', default: false/);
-  assert.match(source, /createResultSet: Boolean\(args\.createResultSet\)/);
-  assert.doesNotMatch(source, /createResultSet: args\.createResultSet !== false/);
+  assert.match(source, /name: 'search_saved_x'/);
+  assert.match(source, /intent: \{ type: 'string'/);
+  assert.match(source, /probes: \{/);
+  assert.match(source, /meaningQuery: \{ type: 'string'/);
+  assert.match(source, /name: 'read_saved_x_posts'/);
+  assert.doesNotMatch(source, /buildSearchAnswer/);
+  assert.doesNotMatch(source, /likely matches/);
+  assert.doesNotMatch(source, /answerInstructions/);
 });
 
 test('npm package includes the Codex plugin, skill, marketplace, and logo files', async () => {

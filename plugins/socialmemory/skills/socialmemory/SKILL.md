@@ -18,16 +18,16 @@ Use socialmemory when the user asks about X posts they liked, bookmarked, saved,
 
 ## Search Workflow
 
-1. Search with `search_saved_x` before answering questions about the user's saved X likes or bookmarks.
-2. Use keyword search first. Prefer names, handles, product names, unusual words, quoted phrases, URLs, and acronyms from the request.
-3. Try a few keyword variants before meaning search: singular/plural forms, abbreviations, close wording, and the most important words from a long prompt.
-4. Use meaning search only when keyword search is weak, the request is conceptual, or the user explicitly asks for semantic search.
-5. Read promising posts with `get_saved_x_post` when the search result is not enough to answer confidently.
-6. Rank the strongest matches first and briefly explain why each one matches.
-7. If you mention a saved X post in the final answer, include that post's direct X URL. Do not give only the author name, title, description, or a vague reference without a clickable/source URL.
-8. If returning multiple posts, call `create_socialmemory_result_set` and include the result-set link in the answer whenever the tool returns one.
-9. Prefer the linked answer format returned by `search_saved_x`: "I found N likely matches," a short ranked list with each post linked, then the socialmemory result-set link.
-10. If no strong match is found after reasonable keyword variants and optional meaning search, say that clearly.
+1. Call `search_saved_x` with the user's original request as `intent` before answering questions about saved X likes or bookmarks.
+2. Treat every returned post as an unverified candidate. Socialmemory retrieves candidates; you decide which are direct matches, related material, or irrelevant after reading them.
+3. Add a few concise `probes` when useful: product names, handles, unusual words, short phrases, URLs, acronyms, and the most important words from a longer request. Do not invent specific technologies or products the user did not mention unless a retrieved post gives you that vocabulary.
+4. Add one `meaningQuery` when the request is conceptual or different wording is likely. Meaning search is optional and metered, so use it deliberately.
+5. Inspect the candidate excerpts and retrieval evidence. Use `read_saved_x_posts` to batch-read the complete safe stored context for promising or ambiguous candidates.
+6. If retrieval says more candidates are available, repeat the same retrieval with its `nextOffset` before changing the query. Keep the same intent, probes, meaning query, and limit. Run a follow-up search when reading candidates reveals a genuinely useful name or phrase, or when retrieval metadata says coverage was partial. Do not reformulate merely to work around opaque search behavior.
+7. Make the relevance judgment yourself. Clearly separate direct answers from related alternatives instead of silently reducing the candidate list or presenting every candidate as relevant.
+8. If you mention a saved X post in the final answer, include its direct X URL. Do not give only an author name, title, description, or vague reference.
+9. Call `create_socialmemory_result_set` only after you have curated the relevant post ids. Include the result-set link when the tool returns one and it is useful.
+10. If no relevant post remains after inspection and reasonable follow-up retrieval, say that clearly and distinguish it from "no candidates were retrieved."
 
 ## Sync Workflow
 

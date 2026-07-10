@@ -5,11 +5,21 @@ import {
   CallToolRequestSchema,
   ListToolsRequestSchema,
 } from '@modelcontextprotocol/sdk/types.js';
-import { buildSearchAnswer, compactPost, socialmemoryRequest, textResult } from './api.js';
-import { clean, normalizeItemIds, normalizeLimit, normalizeMode, normalizeTags } from './validation.js';
+import { compactPost, socialmemoryRequest, textResult } from './api.js';
+import {
+  clean,
+  normalizeItemIds,
+  normalizeTags,
+} from './validation.js';
+import {
+  buildBatchReadRequest,
+  buildBatchReadResponse,
+  buildCandidateResponse,
+  buildSearchRequest,
+} from './retrieval.js';
 import { syncXMemory } from './x-sync.js';
 
-const SERVER_VERSION = '0.1.2';
+const SERVER_VERSION = '0.1.3';
 
 const server = new Server(
   {
@@ -26,16 +36,22 @@ const server = new Server(
 const tools = [
   {
     name: 'search_saved_x',
-    description: 'Search the user’s private socialmemory archive of X likes and bookmarks. When replying with posts from this tool, preserve the direct X post URL for every listed post. To save or share the final curated bundle, call create_socialmemory_result_set with the selected post ids.',
+    description: 'Retrieve a broad set of unverified candidate posts from the user’s private X likes and bookmarks. You decide which candidates are relevant after reading them. Send the original intent, optional concise word/phrase probes, and at most one optional meaning query. Preserve the direct X URL for every post you select.',
     inputSchema: {
       type: 'object',
       properties: {
-        query: { type: 'string', description: 'Words or idea to search for.' },
-        mode: { type: 'string', enum: ['keyword', 'meaning', 'hybrid'], default: 'keyword' },
-        limit: { type: 'number', minimum: 1, maximum: 50, default: 10 },
-        createResultSet: { type: 'boolean', default: false, description: 'Opt in to creating a socialmemory result-set link directly from this search. Leave false for exploratory searches.' },
+        intent: { type: 'string', description: 'The user’s original request or information need.' },
+        probes: {
+          type: 'array',
+          items: { type: 'string' },
+          maxItems: 8,
+          description: 'Optional concise names, phrases, or important words chosen by you to widen retrieval.',
+        },
+        meaningQuery: { type: 'string', description: 'Optional conceptual query. Include only when meaning search is useful; it may use a metered embedding request.' },
+        limit: { type: 'number', minimum: 1, maximum: 50, default: 30 },
+        offset: { type: 'number', minimum: 0, maximum: 149, default: 0, description: 'Start position for a later candidate page. Reuse retrieval.nextOffset without changing the other search inputs.' },
       },
-      required: ['query'],
+      required: ['intent'],
       additionalProperties: false,
     },
   },
@@ -63,6 +79,23 @@ const tools = [
         id: { type: 'string' },
       },
       required: ['id'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'read_saved_x_posts',
+    description: 'Batch-read the complete safe stored context for selected candidate posts before judging relevance.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        ids: {
+          type: 'array',
+          items: { type: 'string' },
+          minItems: 1,
+          maxItems: 20,
+        },
+      },
+      required: ['ids'],
       additionalProperties: false,
     },
   },
@@ -126,25 +159,12 @@ const tools = [
 ];
 
 async function handleSearch(args = {}) {
+  const body = buildSearchRequest(args);
   const payload = await socialmemoryRequest('/api/agent/search', {
     method: 'POST',
-    body: {
-      query: clean(args.query, 300),
-      mode: normalizeMode(args.mode),
-      limit: normalizeLimit(args.limit),
-      createResultSet: Boolean(args.createResultSet),
-    },
+    body,
   });
-  const posts = (payload.data || []).map(compactPost).filter(Boolean);
-  const resultSetUrl = payload.resultSetUrl || '';
-  const meta = payload.meta || {};
-  return textResult({
-    answer: buildSearchAnswer({ posts, resultSetUrl, meta }),
-    answerInstructions: 'Use the answer field as the default reply shape. If you mention a saved X post, include its direct url. Do not list only author names, titles, or descriptions without links. For a final curated bundle, call create_socialmemory_result_set with the selected post ids and include that link when it is returned.',
-    posts,
-    resultSetUrl,
-    meta,
-  });
+  return textResult(buildCandidateResponse(payload));
 }
 
 async function handleGetPost(args = {}) {
@@ -152,6 +172,15 @@ async function handleGetPost(args = {}) {
   if (!id) throw new Error('Choose a saved post id.');
   const payload = await socialmemoryRequest(`/api/agent/items/${encodeURIComponent(id)}`);
   return textResult({ post: compactPost(payload.item) });
+}
+
+async function handleReadPosts(args = {}) {
+  const body = buildBatchReadRequest(args);
+  const payload = await socialmemoryRequest('/api/agent/items/batch', {
+    method: 'POST',
+    body,
+  });
+  return textResult(buildBatchReadResponse(payload));
 }
 
 async function handleAddNote(args = {}) {
@@ -217,6 +246,7 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
     if (name === 'search_saved_x') return await handleSearch(args);
     if (name === 'sync_x_memory') return await handleSync(args);
     if (name === 'get_saved_x_post') return await handleGetPost(args);
+    if (name === 'read_saved_x_posts') return await handleReadPosts(args);
     if (name === 'add_saved_x_note') return await handleAddNote(args);
     if (name === 'merge_saved_x_tags') return await handleMergeTags(args);
     if (name === 'create_socialmemory_result_set') return await handleResultSet(args);

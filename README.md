@@ -188,9 +188,9 @@ When no `--browser` flag is passed, sync scans supported local browser profiles 
 
 `search_saved_x`
 
-Search saved X likes and bookmarks. Supports `keyword`, `meaning`, and `hybrid` modes.
+Retrieve broad candidate posts from saved X likes and bookmarks. Pass the user's original request as `intent`, add optional concise `probes`, and add one optional `meaningQuery` when conceptual retrieval is useful.
 
-Search responses include a ready-to-use linked answer. When an agent mentions saved X posts from search, it should preserve each direct X post URL and include the socialmemory result-set link when one is returned.
+Search responses contain unverified candidates and transparent retrieval evidence, not a prewritten answer. The calling agent reads the candidates and decides which are direct matches, related material, or irrelevant.
 
 `sync_x_memory`
 
@@ -201,6 +201,10 @@ The tool scans supported local browser profiles and syncs one readable X session
 `get_saved_x_post`
 
 Read one saved post by id.
+
+`read_saved_x_posts`
+
+Batch-read the complete safe stored context for up to 20 candidate posts before judging relevance.
 
 `add_saved_x_note`
 
@@ -247,4 +251,4 @@ The socialmemory server is protecting the account from repeated refreshes. Wait 
 
 If meaning search fails:
 
-The socialmemory server may not have meaning search configured. Use keyword search first.
+The socialmemory server may not have Meaning search configured or ready. Continue with the word-retrieved candidates and explain the reduced coverage when it affects the answer.

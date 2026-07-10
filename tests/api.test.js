@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { buildSearchAnswer, compactPost, getConfig, socialmemoryRequest } from '../src/api.js';
+import { compactPost, getConfig, socialmemoryRequest } from '../src/api.js';
 
 test('MCP config loads local credentials from environment variables', async () => {
   const config = await getConfig({
@@ -89,6 +89,11 @@ test('MCP compact post output omits raw source payload details', () => {
     itemType: 'bookmark',
     sourceCreatedAt: '2026-06-16T00:00:00.000Z',
     updatedAt: '2026-06-16T00:01:00.000Z',
+    attachedContext: {
+      quotePost: { text: 'Readable quoted post context.' },
+    },
+    evidence: { foundBy: ['words'], matchedProbes: ['dictation'] },
+    excerpt: 'Match-centered candidate excerpt.',
     sourcePayload: {
       cookieHeader: 'auth_token=secret',
       socialmemoryMcp: { syncRunId: 'run-1' },
@@ -107,49 +112,18 @@ test('MCP compact post output omits raw source payload details', () => {
     'sourceCreatedAt',
     'updatedAt',
     'similarity',
+    'title',
+    'description',
+    'attachedContext',
+    'provenance',
+    'evidence',
+    'searchExcerpt',
+    'retrievedBy',
   ]);
+  assert.equal(compact.attachedContext.quotePost.text, 'Readable quoted post context.');
+  assert.deepEqual(compact.evidence.foundBy, ['words']);
+  assert.equal(compact.searchExcerpt, 'Match-centered candidate excerpt.');
+  assert.deepEqual(compact.retrievedBy, ['words']);
   assert.equal(JSON.stringify(compact).includes('auth_token'), false);
   assert.equal(JSON.stringify(compact).includes('secret'), false);
-});
-
-test('MCP search answer keeps every listed saved X post actionable with links', () => {
-  const answer = buildSearchAnswer({
-    posts: [
-      {
-        id: 'post-1',
-        url: 'https://x.com/jane/status/123',
-        text: 'Useful X post about agent search formatting.',
-        author: { name: 'Jane Doe', handle: 'jane' },
-        sourceCreatedAt: '2026-06-16T00:00:00.000Z',
-      },
-      {
-        id: 'post-2',
-        url: 'https://x.com/alex/status/456',
-        text: 'Another saved result with a direct source URL.',
-        author: { name: 'Alex', handle: '@alex' },
-        sourceCreatedAt: '2026-06-17T00:00:00.000Z',
-      },
-    ],
-    resultSetUrl: 'https://socialmemory.dev/library?resultSet=result-1',
-  });
-
-  assert.match(answer, /^I found 2 likely matches:/);
-  assert.match(answer, /\[Jane Doe \(@jane\), Jun 16, 2026\]\(https:\/\/x\.com\/jane\/status\/123\)/);
-  assert.match(answer, /\[Alex \(@alex\), Jun 17, 2026\]\(https:\/\/x\.com\/alex\/status\/456\)/);
-  assert.match(answer, /View search results in socialmemory app: https:\/\/socialmemory\.dev\/library\?resultSet=result-1/);
-});
-
-test('MCP search answer is explicit when a saved item has no original X link', () => {
-  const answer = buildSearchAnswer({
-    posts: [
-      {
-        id: 'post-1',
-        text: 'Imported item missing a URL.',
-        author: { name: 'Jane Doe' },
-      },
-    ],
-  });
-
-  assert.match(answer, /^I found 1 likely match:/);
-  assert.match(answer, /No original X link is stored for this saved item/);
 });
