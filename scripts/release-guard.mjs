@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import path from "node:path";
 
 const expectedPackageName = "@socialmemory/mcp";
@@ -7,6 +7,7 @@ const expectedRepo = "kennyberg/socialmemory-mcp";
 const expectedRepoUrl = "https://github.com/kennyberg/socialmemory-mcp";
 const expectedGitUser = "Kenny";
 const expectedGitEmail = "52071463+kennyberg@users.noreply.github.com";
+const forbiddenIdentity = ["popo", "astier"].join("");
 
 function fail(message) {
   console.error(`release guard failed: ${message}`);
@@ -18,6 +19,26 @@ function readJson(filePath) {
     return JSON.parse(readFileSync(filePath, "utf8"));
   } catch (error) {
     fail(`could not read ${filePath}: ${error.message}`);
+  }
+}
+
+function walkFiles(root) {
+  const files = [];
+  for (const entry of readdirSync(root)) {
+    if (entry === ".git" || entry === "node_modules") continue;
+    const entryPath = path.join(root, entry);
+    if (statSync(entryPath).isDirectory()) files.push(...walkFiles(entryPath));
+    else files.push(entryPath);
+  }
+  return files;
+}
+
+function assertNoFormerIdentity(root) {
+  for (const filePath of walkFiles(root)) {
+    const content = readFileSync(filePath).toString("utf8").toLowerCase();
+    if (content.includes(forbiddenIdentity)) {
+      fail(`former maintainer identity must not appear in active release files: ${path.relative(root, filePath)}`);
+    }
   }
 }
 
@@ -46,6 +67,8 @@ const cwd = process.cwd();
 const packageJsonPath = path.join(cwd, "package.json");
 const packageJson = readJson(packageJsonPath);
 
+assertNoFormerIdentity(cwd);
+
 if (packageJson.name !== expectedPackageName) {
   fail(`package name must be ${expectedPackageName}, found ${packageJson.name}`);
 }
@@ -56,6 +79,25 @@ if (packageJson.publishConfig?.access !== "public") {
 
 if (normalizedRemote(packageJson.repository?.url ?? "") !== expectedRepo) {
   fail(`package repository must be ${expectedRepoUrl}`);
+}
+
+const pluginConfig = readJson(path.join(cwd, "plugins", "socialmemory", ".mcp.json"));
+const pluginArgs = pluginConfig.mcpServers?.socialmemory?.args;
+if (JSON.stringify(pluginArgs) !== JSON.stringify(["-y", "--package", "@socialmemory/mcp@latest", "socialmemory-mcp"])) {
+  fail("bundled plugin must launch @socialmemory/mcp@latest");
+}
+
+for (const manifestPath of [
+  path.join(cwd, "plugins", "socialmemory", ".codex-plugin", "plugin.json"),
+  path.join(cwd, "plugins", "socialmemory", ".claude-plugin", "plugin.json"),
+]) {
+  const manifest = readJson(manifestPath);
+  if (manifest.repository !== expectedRepoUrl) {
+    fail(`plugin repository must be ${expectedRepoUrl}: ${path.relative(cwd, manifestPath)}`);
+  }
+  if (manifest.version !== packageJson.version) {
+    fail(`plugin version must match package.json: ${path.relative(cwd, manifestPath)}`);
+  }
 }
 
 if (packageJson.bugs?.url !== `${expectedRepoUrl}/issues`) {

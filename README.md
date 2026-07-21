@@ -75,9 +75,7 @@ npx -y --package @socialmemory/mcp socialmemory logout
 
 ## Codex Setup
 
-The socialmemory web app generates the full command in:
-
-`Settings -> Agent access -> Connect Codex`
+The socialmemory web app generates the full command on the `Agent Access` page under `Set up Codex`.
 
 Run the generated setup command:
 
@@ -110,9 +108,7 @@ check my socialmemory status
 
 ## Claude Code Setup
 
-The socialmemory web app generates the full command in:
-
-`Settings -> Agent access -> Connect Claude Code`
+The socialmemory web app generates the full command on the `Agent Access` page under `Set up Claude Code`.
 
 If you have run `socialmemory login`, the command can use the locally stored credential:
 
@@ -164,7 +160,7 @@ Show the current credential source and archive/sync status.
 
 `socialmemory doctor`
 
-Check Node.js, credential storage, credential presence, server capabilities, and whether the selected local browser profile is signed into X. A progressively rolled-out feature is reported honestly without blocking other staging checks. Release validation must use `socialmemory doctor --require-release-capabilities`, which fails if any capability promised by MCP `0.2.0` is unavailable.
+Check Node.js, credential storage, credential presence, server capabilities, and whether the selected local browser profile is signed into X. A progressively rolled-out feature is reported honestly without blocking other staging checks. Release validation must use `socialmemory doctor --require-release-capabilities`, which fails if any capability promised by the MCP `0.2` release line is unavailable.
 
 `socialmemory setup codex`
 

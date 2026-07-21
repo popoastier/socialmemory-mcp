@@ -21,7 +21,7 @@ import {
 } from './retrieval.js';
 import { syncXMemory } from './x-sync.js';
 
-const SERVER_VERSION = '0.2.0';
+const SERVER_VERSION = '0.2.1';
 
 const server = new Server(
   {

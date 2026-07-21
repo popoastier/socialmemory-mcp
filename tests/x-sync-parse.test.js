@@ -908,7 +908,7 @@ test('syncXMemory returns server cooldown skips after local X session preflight 
       assert.equal(serverCalls[0].options.headers.Authorization, `Bearer ${token}`);
       assert.deepEqual(serverCalls[0].body, {
         protocolVersion: 2,
-        clientVersion: '0.2.0',
+        clientVersion: '0.2.1',
         action: 'start',
         mode: 'full',
         force: true,

@@ -42,9 +42,18 @@ test('every packaged plugin manifest matches the MCP release version', async () 
   const packageJson = await readJson('../package.json');
   const codex = await readJson('../plugins/socialmemory/.codex-plugin/plugin.json');
   const claude = await readJson('../plugins/socialmemory/.claude-plugin/plugin.json');
+  const mcpConfig = await readJson('../plugins/socialmemory/.mcp.json');
 
   assert.equal(codex.version, packageJson.version);
   assert.equal(claude.version, packageJson.version);
+  assert.equal(codex.repository, 'https://github.com/kennyberg/socialmemory-mcp');
+  assert.equal(claude.repository, 'https://github.com/kennyberg/socialmemory-mcp');
+  assert.deepEqual(mcpConfig.mcpServers.socialmemory.args, [
+    '-y',
+    '--package',
+    '@socialmemory/mcp@latest',
+    'socialmemory-mcp',
+  ]);
 });
 
 test('package lock and direct runtime dependencies are release reproducible', async () => {
@@ -91,4 +100,13 @@ test('npm package includes the Codex plugin, skill, marketplace, and logo files'
   });
 
   assert.equal(Array.from(files).some((file) => file.startsWith('tests/')), false);
+
+  for (const file of files) {
+    const content = await fs.readFile(new URL(`../${file}`, import.meta.url));
+    assert.equal(
+      content.toString('utf8').toLowerCase().includes(['popo', 'astier'].join('')),
+      false,
+      `${file} must not include the former maintainer identity`,
+    );
+  }
 });

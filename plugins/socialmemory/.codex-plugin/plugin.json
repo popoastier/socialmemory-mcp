@@ -1,12 +1,12 @@
 {
   "name": "socialmemory",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Use saved X likes and bookmarks from socialmemory inside Codex.",
   "author": {
     "name": "Socialmemory"
   },
   "homepage": "https://socialmemory.dev",
-  "repository": "https://github.com/popoastier/socialmemory-mcp",
+  "repository": "https://github.com/kennyberg/socialmemory-mcp",
   "license": "UNLICENSED",
   "keywords": [
     "socialmemory",
