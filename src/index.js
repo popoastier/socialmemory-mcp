@@ -15,11 +15,13 @@ import {
   buildBatchReadRequest,
   buildBatchReadResponse,
   buildCandidateResponse,
+  buildExactListRequest,
+  buildExactListResponse,
   buildSearchRequest,
 } from './retrieval.js';
 import { syncXMemory } from './x-sync.js';
 
-const SERVER_VERSION = '0.1.3';
+const SERVER_VERSION = '0.2.0';
 
 const server = new Server(
   {
@@ -56,8 +58,34 @@ const tools = [
     },
   },
   {
+    name: 'list_saved_x',
+    description: 'Enumerate an exact, exhaustive page of the user’s saved X archive with deterministic filters. Use this—not relevance search—for all/date/source/folder/author/tag requests. Date bounds filter when each X post was published. X does not provide the time the user pressed Like or Bookmark. Follow nextCursor until queryExhausted is true before claiming complete enumeration.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        savedAs: { type: 'string', enum: ['liked', 'bookmarked', 'either', 'both'], default: 'either' },
+        publishedFrom: { type: 'string', description: 'Inclusive ISO 8601 post-publication time with timezone.' },
+        publishedBefore: { type: 'string', description: 'Exclusive ISO 8601 post-publication time with timezone.' },
+        authorHandles: { type: 'array', items: { type: 'string' }, maxItems: 50 },
+        folderIds: { type: 'array', items: { type: 'string' }, maxItems: 50 },
+        tags: { type: 'array', items: { type: 'string' }, maxItems: 50 },
+        contentTypes: {
+          type: 'array',
+          items: { type: 'string', enum: ['text', 'image', 'video', 'gif', 'x_article', 'quote_post'] },
+          maxItems: 50,
+        },
+        favoritesOnly: { type: 'boolean', default: false },
+        hasNotes: { anyOf: [{ type: 'boolean' }, { type: 'null' }], default: null },
+        sort: { type: 'string', enum: ['published_desc'], default: 'published_desc' },
+        pageSize: { type: 'number', minimum: 1, maximum: 100, default: 50 },
+        cursor: { type: 'string', description: 'Opaque nextCursor from the prior page. Keep every other filter unchanged.' },
+      },
+      additionalProperties: false,
+    },
+  },
+  {
     name: 'sync_x_memory',
-    description: 'Refresh X likes and bookmarks from a detected local browser X session into socialmemory. Use mode full for initial setup or an empty/never-synced archive; use recent for normal later refreshes. If multiple active X handles or browser profiles are detected, choose one xHandle or sessionId and run the tool again.',
+    description: 'Refresh X likes, bookmarks, and bookmark folders from one detected local browser X session into socialmemory. Use full for initial setup or recovery and recent for normal refreshes. A large sync may return in_progress: call again with the same selection until a terminal state. Only success means every required source finished; paused and partial states are not complete.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -167,6 +195,15 @@ async function handleSearch(args = {}) {
   return textResult(buildCandidateResponse(payload));
 }
 
+async function handleExactList(args = {}) {
+  const body = buildExactListRequest(args);
+  const payload = await socialmemoryRequest('/api/agent/items/list', {
+    method: 'POST',
+    body,
+  });
+  return textResult(buildExactListResponse(payload));
+}
+
 async function handleGetPost(args = {}) {
   const id = clean(args.id, 100);
   if (!id) throw new Error('Choose a saved post id.');
@@ -244,6 +281,7 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
   const { name, arguments: args = {} } = request.params;
   try {
     if (name === 'search_saved_x') return await handleSearch(args);
+    if (name === 'list_saved_x') return await handleExactList(args);
     if (name === 'sync_x_memory') return await handleSync(args);
     if (name === 'get_saved_x_post') return await handleGetPost(args);
     if (name === 'read_saved_x_posts') return await handleReadPosts(args);

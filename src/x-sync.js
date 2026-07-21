@@ -1,86 +1,45 @@
 import fs from 'node:fs/promises';
+import { createHash, randomUUID } from 'node:crypto';
 import os from 'node:os';
 import path from 'node:path';
 import { getConfig, socialmemoryRequest } from './api.js';
 import { readXBrowserSession, readXBrowserSessions } from './local-cookies.js';
+import { runSyncV2Slice } from './x-archive-core/sync-runtime.js';
+import {
+  compactObject,
+  extractItems as extractCoreItems,
+  findBottomCursor as findCoreBottomCursor,
+  parseLegacyTweet as parseCoreLegacyTweet,
+  parseTweetResult as parseCoreTweetResult,
+} from './x-archive-core/parser.js';
+import {
+  X_API_ENDPOINTS,
+  X_QUERY_CONFIG,
+  X_WEB_BEARER_TOKEN,
+} from './x-archive-core/x-api.js';
 
-const X_ORIGIN = 'https://x.com';
-const BOOKMARK_ENDPOINT = `${X_ORIGIN}/i/api/graphql/QUjXply7fA7fk05FRyajEg/Bookmarks`;
-const LIKE_ENDPOINT = `${X_ORIGIN}/i/api/graphql/-a4kQTjMROm_V1cOpbNyXQ/Likes`;
-const LEGACY_LIKES_ENDPOINT = `${X_ORIGIN}/i/api/1.1/favorites/list.json`;
-const ACCOUNT_SETTINGS_ENDPOINT = `${X_ORIGIN}/i/api/1.1/account/settings.json`;
-const VERIFY_CREDENTIALS_ENDPOINT = `${X_ORIGIN}/i/api/1.1/account/verify_credentials.json`;
-const X_WEB_BEARER_TOKEN = 'Bearer AAAAAAAAAAAAAAAAAAAAANRILgAAAAAAnNwIzUejRCOuH5E6I8xnZz4puTs%3D1Zv7ttfk8LF81IUq16cHjhLTvJu4FA33AGWWjCpTnA';
-const RECENT_PAGE_SIZE = 25;
-const FULL_PAGE_SIZE = 100;
-const LEGACY_LIKE_PAGE_SIZE = 200;
-const RECENT_PAGE_LIMIT = 4;
-const FULL_PAGE_LIMIT = 250;
-const UPLOAD_CHUNK_SIZE = 25;
+const X_ORIGIN = X_API_ENDPOINTS.origin;
+const BOOKMARK_ENDPOINT = X_API_ENDPOINTS.bookmarks;
+const BOOKMARK_FOLDERS_ENDPOINT = X_API_ENDPOINTS.bookmarkFolders;
+const BOOKMARK_FOLDER_TIMELINE_ENDPOINT = X_API_ENDPOINTS.bookmarkFolderTimeline;
+const LIKE_ENDPOINT = X_API_ENDPOINTS.likes;
+const ACCOUNT_SETTINGS_ENDPOINT = X_API_ENDPOINTS.accountSettings;
+const VERIFY_CREDENTIALS_ENDPOINT = X_API_ENDPOINTS.verifyCredentials;
 const CONFIG_DIR_NAME = 'socialmemory';
 const X_SESSION_PREFERENCE_FILE_NAME = 'x-session.json';
+const X_SYNC_STATE_FILE_PREFIX = 'x-sync-v2';
+const SYNC_PROTOCOL_VERSION = 2;
+const MCP_CLIENT_VERSION = '0.2.0';
+const PAGES_PER_CALL = 3;
+const CALL_DURATION_MS = 20_000;
+const FULL_X_REQUEST_BUDGET = 3_000;
+const INCREMENTAL_X_REQUEST_BUDGET = 100;
+const TIMELINE_PAGE_SIZE = X_QUERY_CONFIG.mcp.timelinePageSize;
 
-const BOOKMARK_FEATURES = {
-  graphql_timeline_v2_bookmark_timeline: true,
-  rweb_tipjar_consumption_enabled: true,
-  responsive_web_graphql_exclude_directive_enabled: true,
-  verified_phone_label_enabled: false,
-  creator_subscriptions_tweet_preview_api_enabled: true,
-  responsive_web_graphql_timeline_navigation_enabled: true,
-  responsive_web_graphql_skip_user_profile_image_extensions_enabled: false,
-  communities_web_enable_tweet_community_results_fetch: true,
-  c9s_tweet_anatomy_moderator_badge_enabled: true,
-  articles_preview_enabled: true,
-  responsive_web_edit_tweet_api_enabled: true,
-  graphql_is_translatable_rweb_tweet_is_translatable_enabled: true,
-  view_counts_everywhere_api_enabled: true,
-  longform_notetweets_consumption_enabled: true,
-  responsive_web_twitter_article_tweet_consumption_enabled: true,
-  freedom_of_speech_not_reach_fetch_enabled: true,
-  standardized_nudges_misinfo: true,
-  tweet_with_visibility_results_prefer_gql_limited_actions_policy_enabled: true,
-  rweb_video_timestamps_enabled: true,
-  longform_notetweets_rich_text_read_enabled: true,
-  longform_notetweets_inline_media_enabled: true,
-  responsive_web_enhance_cards_enabled: false,
-};
-
-const LIKE_FEATURES = {
-  rweb_video_screen_enabled: true,
-  rweb_cashtags_enabled: true,
-  profile_label_improvements_pcf_label_in_post_enabled: true,
-  responsive_web_profile_redirect_enabled: true,
-  rweb_tipjar_consumption_enabled: true,
-  verified_phone_label_enabled: false,
-  creator_subscriptions_tweet_preview_api_enabled: true,
-  responsive_web_graphql_timeline_navigation_enabled: true,
-  responsive_web_graphql_skip_user_profile_image_extensions_enabled: false,
-  premium_content_api_read_enabled: true,
-  communities_web_enable_tweet_community_results_fetch: true,
-  c9s_tweet_anatomy_moderator_badge_enabled: true,
-  responsive_web_edit_tweet_api_enabled: true,
-  graphql_is_translatable_rweb_tweet_is_translatable_enabled: true,
-  view_counts_everywhere_api_enabled: true,
-  longform_notetweets_consumption_enabled: true,
-  responsive_web_twitter_article_tweet_consumption_enabled: true,
-  freedom_of_speech_not_reach_fetch_enabled: true,
-  standardized_nudges_misinfo: true,
-  tweet_with_visibility_results_prefer_gql_limited_actions_policy_enabled: true,
-  longform_notetweets_rich_text_read_enabled: true,
-  longform_notetweets_inline_media_enabled: true,
-  responsive_web_enhance_cards_enabled: false,
-};
-
-const LIKE_FIELD_TOGGLES = {
-  withPayments: false,
-  withAuxiliaryUserLabels: false,
-  withArticleRichContentState: false,
-  withArticlePlainText: false,
-  withArticleSummaryText: false,
-  withArticleVoiceOver: false,
-  withGrokAnalyze: false,
-  withDisallowedReplyControls: false,
-};
+const BOOKMARK_FEATURES = X_QUERY_CONFIG.mcp.bookmarkFeatures;
+const BOOKMARK_FIELD_TOGGLES = X_QUERY_CONFIG.mcp.bookmarkFieldToggles;
+const LIKE_FEATURES = X_QUERY_CONFIG.mcp.likeFeatures;
+const LIKE_FIELD_TOGGLES = X_QUERY_CONFIG.mcp.likeFieldToggles;
 
 function cleanText(value) {
   return String(value || '').replace(/\s+/g, ' ').trim();
@@ -94,16 +53,17 @@ function normalizeUrl(value) {
   }
 }
 
-function delay(ms) {
-  return new Promise((resolve) => setTimeout(resolve, ms));
-}
-
 function generateClientUUID() {
   if (globalThis.crypto?.randomUUID) return globalThis.crypto.randomUUID();
+  if (randomUUID) return randomUUID();
   return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (token) => {
     const value = Math.floor(Math.random() * 16);
     return (token === 'x' ? value : (value & 0x3) | 0x8).toString(16);
   });
+}
+
+function sha256(value) {
+  return createHash('sha256').update(String(value || '')).digest('hex');
 }
 
 export function chunkArray(values, size) {
@@ -132,22 +92,6 @@ function publicSession(session = {}) {
     xHandle: session.xHandle || '',
     xUserId: session.userId || '',
     xIdentityStatus: session.xIdentityStatus || '',
-  };
-}
-
-function buildSyncSourceMetadata(session = {}) {
-  return {
-    browser: session.browser || '',
-    browserKey: session.browserKey || '',
-    profileName: session.profileName || '',
-    profileDisplayName: session.profileDisplayName || '',
-    profileEmail: session.profileEmail || '',
-    profileGaiaName: session.profileGaiaName || '',
-    profileLabel: session.profileLabel || session.browser || '',
-    profileKey: session.profileKey || '',
-    sessionId: session.sessionId || '',
-    xHandle: session.xHandle || '',
-    xUserId: session.userId || '',
   };
 }
 
@@ -199,14 +143,57 @@ export async function saveXSessionPreference(session, { homedir = os.homedir() }
   return { preference, path: filePath };
 }
 
-function addSyncSourceToItems(items = [], syncSource = {}) {
-  return items.map((item) => ({
-    ...item,
-    sourcePayload: compactObject({
-      ...(item.sourcePayload || {}),
-      socialmemorySyncSource: syncSource,
-    }),
-  }));
+function credentialStateKey(config = {}) {
+  return sha256(`${cleanText(config.baseUrl)}\n${cleanText(config.token)}`).slice(0, 20);
+}
+
+function normalizeLocalSyncState(state = {}) {
+  if (!state || typeof state !== 'object' || Array.isArray(state)) return {};
+  return compactObject({
+    protocolVersion: SYNC_PROTOCOL_VERSION,
+    active: Boolean(state.active),
+    paused: Boolean(state.paused),
+    runId: cleanText(state.runId),
+    mode: state.mode === 'full' ? 'full' : 'incremental',
+    selectedSessionId: cleanText(state.selectedSessionId),
+    sessionHash: cleanText(state.sessionHash),
+    requestsUsed: Math.max(0, Number(state.requestsUsed || 0)),
+    startedAt: cleanText(state.startedAt),
+    lastStatus: cleanText(state.lastStatus),
+    lastCompletedSessionHash: cleanText(state.lastCompletedSessionHash),
+    lastCompletedAt: cleanText(state.lastCompletedAt),
+  });
+}
+
+export function getXSyncStateFilePath({
+  homedir = os.homedir(),
+  credentialKey = 'default',
+} = {}) {
+  const safeKey = cleanText(credentialKey).toLowerCase().replace(/[^a-z0-9_-]+/g, '').slice(0, 40) || 'default';
+  return path.join(homedir, '.config', CONFIG_DIR_NAME, `${X_SYNC_STATE_FILE_PREFIX}-${safeKey}.json`);
+}
+
+export async function loadXSyncState({ homedir = os.homedir(), credentialKey = 'default' } = {}) {
+  try {
+    const body = await fs.readFile(getXSyncStateFilePath({ homedir, credentialKey }), 'utf8');
+    return normalizeLocalSyncState(JSON.parse(body));
+  } catch (error) {
+    if (error?.code === 'ENOENT' || error instanceof SyntaxError) return {};
+    throw error;
+  }
+}
+
+export async function saveXSyncState(state, { homedir = os.homedir(), credentialKey = 'default' } = {}) {
+  const filePath = getXSyncStateFilePath({ homedir, credentialKey });
+  const directory = path.dirname(filePath);
+  const temporaryPath = `${filePath}.${process.pid}.${Date.now()}.tmp`;
+  const normalized = normalizeLocalSyncState(state);
+  await fs.mkdir(directory, { recursive: true, mode: 0o700 });
+  await fs.chmod(directory, 0o700).catch(() => {});
+  await fs.writeFile(temporaryPath, `${JSON.stringify(normalized, null, 2)}\n`, { mode: 0o600 });
+  await fs.rename(temporaryPath, filePath);
+  await fs.chmod(filePath, 0o600).catch(() => {});
+  return normalized;
 }
 
 function summarizeDetectedAccounts(sessions = []) {
@@ -295,16 +282,38 @@ export function getXRequestHeaders(session) {
   };
 }
 
+function parseRetryAfter(value) {
+  const raw = cleanText(value);
+  if (!raw) return '';
+  if (/^\d+(\.\d+)?$/.test(raw)) {
+    return new Date(Date.now() + Math.ceil(Number(raw) * 1000)).toISOString();
+  }
+  const timestamp = Date.parse(raw);
+  return Number.isFinite(timestamp) ? new Date(timestamp).toISOString() : '';
+}
+
 async function fetchXJson(url, session, { referrer = `${X_ORIGIN}/home`, label = 'X request', fetchImpl = globalThis.fetch } = {}) {
-  const response = await fetchImpl(url.toString(), {
-    method: 'GET',
-    headers: getXRequestHeaders(session),
-    referrer,
-  });
+  let response;
+  try {
+    response = await fetchImpl(url.toString(), {
+      method: 'GET',
+      headers: getXRequestHeaders(session),
+      referrer,
+    });
+  } catch (error) {
+    error.code = 'network_error';
+    throw error;
+  }
   const payload = await response.json().catch(() => ({}));
   if (!response.ok) {
     const message = payload?.errors?.[0]?.message || payload?.error || `${label} failed (${response.status}).`;
-    throw new Error(message);
+    const error = new Error(cleanText(message) || `${label} failed (${response.status}).`);
+    error.status = response.status;
+    error.retryAfter = parseRetryAfter(response.headers?.get?.('retry-after'))
+      || (response.status === 429 ? new Date(Date.now() + 60_000).toISOString() : '');
+    if (response.status === 400 && /cursor/i.test(error.message)) error.code = 'invalid_cursor';
+    if (response.status === 401 || response.status === 403) error.code = 'x_signed_out';
+    throw error;
   }
   return payload;
 }
@@ -470,10 +479,11 @@ async function fetchBookmarksPage({ session, cursor, count, fetchImpl = globalTh
   const url = new URL(BOOKMARK_ENDPOINT);
   url.searchParams.set('variables', JSON.stringify(variables));
   url.searchParams.set('features', JSON.stringify(BOOKMARK_FEATURES));
+  url.searchParams.set('fieldToggles', JSON.stringify(BOOKMARK_FIELD_TOGGLES));
   return fetchXJson(url, session, { referrer: `${X_ORIGIN}/i/bookmarks`, label: 'X bookmark request', fetchImpl });
 }
 
-async function fetchLikesPage({ session, userId, cursor, count }) {
+async function fetchLikesPage({ session, userId, cursor, count, fetchImpl = globalThis.fetch }) {
   const variables = {
     userId,
     count,
@@ -487,566 +497,100 @@ async function fetchLikesPage({ session, userId, cursor, count }) {
   url.searchParams.set('variables', JSON.stringify(variables));
   url.searchParams.set('features', JSON.stringify(LIKE_FEATURES));
   url.searchParams.set('fieldToggles', JSON.stringify(LIKE_FIELD_TOGGLES));
-  return fetchXJson(url, session, { label: 'X likes request' });
+  return fetchXJson(url, session, { label: 'X likes request', fetchImpl });
 }
 
-async function fetchLegacyLikesPage({ session, userId, screenName, maxId, count }) {
-  const url = new URL(LEGACY_LIKES_ENDPOINT);
-  url.searchParams.set('count', String(count));
-  url.searchParams.set('include_entities', 'true');
-  url.searchParams.set('tweet_mode', 'extended');
-  url.searchParams.set('include_ext_alt_text', 'true');
-  url.searchParams.set('include_ext_media_availability', 'true');
-  url.searchParams.set('include_ext_edit_control', 'true');
-  if (screenName) url.searchParams.set('screen_name', screenName);
-  else if (userId) url.searchParams.set('user_id', userId);
-  if (maxId) url.searchParams.set('max_id', maxId);
-  const payload = await fetchXJson(url, session, {
-    referrer: screenName ? `${X_ORIGIN}/${screenName}/likes` : `${X_ORIGIN}/home`,
-    label: 'X likes request',
+async function fetchBookmarkFolders({ session, fetchImpl = globalThis.fetch }) {
+  const url = new URL(BOOKMARK_FOLDERS_ENDPOINT);
+  url.searchParams.set('variables', JSON.stringify({}));
+  return fetchXJson(url, session, {
+    referrer: `${X_ORIGIN}/i/bookmarks`,
+    label: 'X bookmark folders request',
+    fetchImpl,
   });
-  if (!Array.isArray(payload)) throw new Error('X did not return a likes list.');
-  return payload;
 }
 
-function isAvatarUrl(url) {
-  const value = String(url || '').toLowerCase();
-  return Boolean(value) && (
-    value.includes('/profile_images/')
-    || value.includes('/profile_banners/')
-    || value.includes('abs-emoji')
-    || value.includes('/emoji/')
-    || value.includes('/twemoji/')
-    || value.includes('/hashflags/')
-    || value.includes('default_profile')
-    || value.includes('avatar')
-  );
-}
-
-function isLikelyXPostMediaUrl(url) {
-  const value = String(url || '').toLowerCase();
-  if (!value || isAvatarUrl(value) || value.startsWith('data:')) return false;
-  return value.includes('pbs.twimg.com/media/')
-    || value.includes('pbs.twimg.com/amplify_video_thumb/')
-    || value.includes('pbs.twimg.com/ext_tw_video_thumb/')
-    || value.includes('video.twimg.com')
-    || value.includes('pbs.twimg.com/card_img/');
-}
-
-function extractAuthorAvatar(...candidates) {
-  return candidates.map(normalizeUrl).find((url) => isAvatarUrl(url)) || '';
-}
-
-function compactObject(value) {
-  return Object.fromEntries(Object.entries(value).filter(([, entry]) => {
-    if (Array.isArray(entry)) return entry.length > 0;
-    if (entry && typeof entry === 'object') return Object.keys(entry).length > 0;
-    return Boolean(entry);
-  }));
-}
-
-function uniqueStrings(values) {
-  return Array.from(new Set(values.map((value) => cleanText(value)).filter(Boolean)));
-}
-
-function cleanPrimitive(value) {
-  if (typeof value === 'string' || typeof value === 'number') return cleanText(value);
-  return '';
-}
-
-function firstCleanPrimitive(...values) {
-  for (const value of values) {
-    const cleaned = cleanPrimitive(value);
-    if (cleaned) return cleaned;
-  }
-  return '';
-}
-
-function normalizeMaybeUrl(value) {
-  const raw = cleanPrimitive(value);
-  if (!raw) return '';
-  try {
-    if (/^https?:\/\//i.test(raw)) return new URL(raw).toString();
-    if (raw.startsWith('/')) return new URL(raw, X_ORIGIN).toString();
-    if (/^[a-z0-9][a-z0-9.-]*\.[a-z]{2,}(\/.*)?$/i.test(raw)) return new URL(`https://${raw}`).toString();
-  } catch {
-    return '';
-  }
-  return '';
-}
-
-function extractPostMedia({ legacy = {}, card = {} } = {}) {
-  const candidates = [];
-  const mediaItems = legacy.extended_entities?.media || legacy.entities?.media || [];
-  for (const media of mediaItems) {
-    [
-      media?.media_url_https,
-      media?.media_url,
-      media?.preview_image_url,
-      media?.video_info?.preview_image_url,
-      media?.video_info?.poster_url,
-    ].forEach((value) => value && candidates.push(value));
-  }
-  for (const value of (card?.legacy?.binding_values || card?.binding_values || [])) {
-    const stringValue = value?.value?.string_value;
-    if (stringValue) candidates.push(stringValue);
-  }
-  const mediaUrls = Array.from(new Set(candidates.map(normalizeUrl).filter(isLikelyXPostMediaUrl)));
-  const mediaUrl = mediaUrls[0] || '';
-  let mediaType = 'unknown';
-  if (mediaItems.some((media) => media?.type === 'animated_gif')) mediaType = 'gif';
-  else if (mediaItems.some((media) => media?.type === 'video')) mediaType = 'video';
-  else if (mediaItems.some((media) => media?.type === 'photo')) mediaType = 'image';
-  else if (mediaUrls.some((url) => url.includes('video_thumb') || url.includes('amplify_video_thumb'))) mediaType = 'video';
-  else if (mediaUrls.length) mediaType = 'image';
-  return { mediaUrl, mediaUrls, mediaType };
-}
-
-function getCardBindingEntries(card = {}) {
-  const bindingValues = card?.legacy?.binding_values || card?.binding_values || [];
-  if (Array.isArray(bindingValues)) {
-    return bindingValues.map((entry) => ({
-      key: cleanPrimitive(entry?.key || entry?.name),
-      value: entry?.value ?? entry,
-    }));
-  }
-  if (bindingValues && typeof bindingValues === 'object') {
-    return Object.entries(bindingValues).map(([key, value]) => ({ key: cleanPrimitive(key), value }));
-  }
-  return [];
-}
-
-function stringifyCardBindingValue(value) {
-  if (typeof value === 'string' || typeof value === 'number') return cleanPrimitive(value);
-  if (!value || typeof value !== 'object') return '';
-  return firstCleanPrimitive(
-    value.string_value,
-    value.url,
-    value.expanded_url,
-    value.vanity_url,
-    value.scribe_key,
-    value.image_value?.url,
-    value.image_value?.url_value?.url,
-    value.image_value?.url_value?.expanded_url,
-    value.user_value?.name,
-    value.user_value?.screen_name,
-  );
-}
-
-function findCardBinding(card, keys) {
-  const normalizedKeys = keys.map((key) => String(key).toLowerCase());
-  const entries = getCardBindingEntries(card);
-  for (const candidate of normalizedKeys) {
-    const exact = entries.find((entry) => entry.key.toLowerCase() === candidate);
-    const exactValue = stringifyCardBindingValue(exact?.value);
-    if (exactValue) return exactValue;
-  }
-  for (const candidate of normalizedKeys) {
-    const partial = entries.find((entry) => entry.key.toLowerCase().includes(candidate));
-    const partialValue = stringifyCardBindingValue(partial?.value);
-    if (partialValue) return partialValue;
-  }
-  return '';
-}
-
-function extractCardContext(card = {}) {
-  const context = compactObject({
-    title: findCardBinding(card, ['title', 'card_title']),
-    description: findCardBinding(card, ['description', 'card_description']),
-    url: normalizeMaybeUrl(findCardBinding(card, ['card_url', 'vanity_url', 'url', 'app_url_resolved'])),
-    imageUrl: normalizeMaybeUrl(findCardBinding(card, [
-      'thumbnail_image_original',
-      'thumbnail_image',
-      'summary_photo_image',
-      'photo_image_full_size_original',
-      'image',
-    ])),
-    siteName: firstCleanPrimitive(card?.legacy?.name, card?.name, findCardBinding(card, ['site_name', 'provider_name', 'domain', 'vanity_url'])),
-    cardType: firstCleanPrimitive(card?.legacy?.name, card?.name, card?.card_type),
-  });
-  return Object.keys(context).length ? context : null;
-}
-
-function unwrapTweetResult(result) {
-  return result?.tweet
-    || result?.tweet_results?.result
-    || result?.tweetResult?.result
-    || result?.item?.itemContent?.tweet_results?.result
-    || result?.item?.itemContent?.tweetResult?.result
-    || result?.content?.itemContent?.tweet_results?.result
-    || result?.content?.itemContent?.tweetResult?.result
-    || result?.result
-    || result;
-}
-
-function getUserResult(tweet) {
-  const raw = tweet?.core?.user_results?.result
-    || tweet?.core?.userResult?.result
-    || tweet?.core?.user_result?.result
-    || tweet?.core?.user
-    || {};
-  return raw?.result || raw;
-}
-
-function getUserLegacy(tweet) {
-  const result = getUserResult(tweet);
-  const legacy = result?.legacy || {};
-  const core = result?.core || {};
-  const avatar = result?.avatar || {};
-  return {
-    ...legacy,
-    name: legacy.name || core.name || result?.name || '',
-    screen_name: legacy.screen_name || core.screen_name || result?.screen_name || '',
-    profile_image_url_https: legacy.profile_image_url_https || avatar.image_url || result?.profile_image_url_https || result?.profile_image_url || '',
-    profile_image_url: legacy.profile_image_url || avatar.image_url || result?.profile_image_url || result?.profile_image_url_https || '',
+async function fetchBookmarkFolderPage({
+  session,
+  folderId,
+  cursor,
+  fetchImpl = globalThis.fetch,
+}) {
+  const variables = {
+    bookmark_collection_id: String(folderId || ''),
+    includePromotedContent: true,
   };
+  if (cursor) variables.cursor = cursor;
+  const url = new URL(BOOKMARK_FOLDER_TIMELINE_ENDPOINT);
+  url.searchParams.set('variables', JSON.stringify(variables));
+  url.searchParams.set('features', JSON.stringify(BOOKMARK_FEATURES));
+  url.searchParams.set('fieldToggles', JSON.stringify(BOOKMARK_FIELD_TOGGLES));
+  return fetchXJson(url, session, {
+    referrer: `${X_ORIGIN}/i/bookmarks`,
+    label: 'X bookmark folder timeline request',
+    fetchImpl,
+  });
 }
 
-function getTweetText(tweet, legacy) {
-  const text = cleanText(
-    tweet?.note_tweet?.note_tweet_results?.result?.text
-    || tweet?.note_tweet?.text
-    || legacy?.full_text
-    || legacy?.text
-    || ''
-  );
-  const shortUrls = [
-    ...(legacy?.entities?.media || []),
-    ...(legacy?.entities?.urls || []),
-  ].map((entity) => entity?.url).filter(Boolean);
-  return shortUrls.reduce((current, shortUrl) => cleanText(current.replace(shortUrl, '')), text);
-}
-
-function getPathValue(object, path) {
-  return path.split('.').reduce((current, key) => current?.[key], object);
-}
-
-function firstCleanPath(object, paths) {
-  for (const path of paths) {
-    const cleaned = cleanPrimitive(getPathValue(object, path));
-    if (cleaned) return cleaned;
+async function fetchSyncWork(work, session, { fetchImpl = globalThis.fetch } = {}) {
+  if (work.source === 'x_bookmarks') {
+    return fetchBookmarksPage({ session, cursor: work.cursor, count: TIMELINE_PAGE_SIZE, fetchImpl });
   }
-  return '';
-}
-
-function normalizeArticleCandidate(rawCandidate) {
-  if (!rawCandidate || typeof rawCandidate !== 'object') return null;
-  return rawCandidate?.result || rawCandidate?.article || rawCandidate;
-}
-
-function extractArticleCandidateContext(rawCandidate) {
-  const candidate = normalizeArticleCandidate(rawCandidate);
-  if (!candidate) return null;
-  const context = compactObject({
-    title: firstCleanPath(candidate, ['title', 'preview_title', 'metadata.title', 'data.title', 'article.title']),
-    body: firstCleanPath(candidate, ['body', 'text', 'plain_text', 'article_text', 'content.text', 'data.text', 'article.body']),
-    excerpt: firstCleanPath(candidate, ['excerpt', 'preview_text', 'summary', 'metadata.description', 'data.excerpt', 'article.excerpt']),
-    description: firstCleanPath(candidate, ['description', 'summary', 'metadata.description', 'data.description', 'article.description']),
-    url: normalizeMaybeUrl(firstCleanPath(candidate, ['url', 'article_url', 'canonical_url', 'metadata.url', 'data.url', 'article.url'])),
-    imageUrl: normalizeMaybeUrl(firstCleanPath(candidate, [
-      'image_url',
-      'cover_image_url',
-      'thumbnail_url',
-      'metadata.image',
-      'cover_media.media_url_https',
-      'cover_media.media_info.original_img_url',
-      'article.image_url',
-    ])),
-    authorName: firstCleanPath(candidate, ['author.name', 'author_name', 'byline', 'user.name']),
-    authorHandle: firstCleanPath(candidate, ['author.screen_name', 'author.username', 'author_handle', 'user.screen_name']),
-    publishedAt: firstCleanPath(candidate, ['published_at', 'created_at', 'date', 'metadata.published_at']),
-  });
-  return Object.keys(context).length ? context : null;
-}
-
-function extractXArticleContext({ tweet, result, legacy, card }) {
-  const cardContext = extractCardContext(card);
-  const articleCandidates = [
-    tweet?.article_results?.result,
-    tweet?.article?.article_results?.result,
-    tweet?.article,
-    result?.article_results?.result,
-    result?.article?.article_results?.result,
-    result?.article,
-    legacy?.article,
-  ];
-
-  const articleContext = articleCandidates
-    .map(extractArticleCandidateContext)
-    .find(Boolean);
-  const cardType = String(cardContext?.cardType || '').toLowerCase();
-  const looksLikeArticleCard = Boolean(cardContext) && cardType.includes('article');
-  if (!articleContext && !looksLikeArticleCard) return null;
-
-  const context = compactObject({
-    ...(looksLikeArticleCard ? cardContext : {}),
-    ...(articleContext || {}),
-    title: articleContext?.title || cardContext?.title || '',
-    excerpt: articleContext?.excerpt || cardContext?.description || '',
-    description: articleContext?.description || articleContext?.excerpt || cardContext?.description || '',
-    url: articleContext?.url || cardContext?.url || '',
-    imageUrl: articleContext?.imageUrl || cardContext?.imageUrl || '',
-  });
-  return Object.keys(context).length ? context : null;
-}
-
-function parseAttachedTweetContext(rawResult) {
-  const tweet = unwrapTweetResult(rawResult);
-  if (!tweet || typeof tweet !== 'object') return null;
-  const legacy = tweet?.legacy || rawResult?.legacy || {};
-  const userLegacy = getUserLegacy(tweet) || {};
-  const restId = String(tweet?.rest_id || rawResult?.rest_id || legacy.id_str || legacy.id || '');
-  const screen = String(userLegacy.screen_name || '').replace(/^@+/, '');
-  const text = getTweetText(tweet, legacy);
-  if (!restId && !text) return null;
-  const card = tweet?.card || rawResult?.card || {};
-  const media = extractPostMedia({ legacy, card });
-  const cardContext = extractCardContext(card);
-  const xArticle = extractXArticleContext({ tweet, result: rawResult, legacy, card });
-  return compactObject({
-    sourceId: restId,
-    url: restId ? (screen ? `https://x.com/${screen}/status/${restId}` : `https://x.com/i/web/status/${restId}`) : '',
-    text,
-    createdAt: String(legacy.created_at || ''),
-    authorName: cleanText(userLegacy.name),
-    authorHandle: screen ? `@${screen}` : '',
-    authorAvatarUrl: extractAuthorAvatar(userLegacy.profile_image_url_https, userLegacy.profile_image_url),
-    mediaUrl: media.mediaUrl,
-    mediaUrls: uniqueStrings(media.mediaUrls || []),
-    mediaType: media.mediaType,
-    xArticle,
-    card: cardContext,
-  });
-}
-
-function extractQuotedPostContext({ tweet, result, currentSourceId }) {
-  const candidates = [
-    tweet?.quoted_status_result?.result,
-    tweet?.quoted_status_result,
-    result?.quoted_status_result?.result,
-    result?.quoted_status_result,
-    tweet?.quoted_status,
-    result?.quoted_status,
-    tweet?.legacy?.quoted_status_result?.result,
-    tweet?.legacy?.quoted_status,
-  ];
-  for (const candidate of candidates) {
-    const context = parseAttachedTweetContext(candidate);
-    if (context && context.sourceId !== currentSourceId) return context;
+  if (work.source === 'x_likes') {
+    if (!session.userId) {
+      const error = new Error('Could not read the signed-in X account id from the selected browser profile.');
+      error.code = 'x_signed_out';
+      error.status = 401;
+      throw error;
+    }
+    return fetchLikesPage({
+      session,
+      userId: session.userId,
+      cursor: work.cursor,
+      count: TIMELINE_PAGE_SIZE,
+      fetchImpl,
+    });
   }
-  return null;
+  if (work.source === 'x_folder_list') {
+    return fetchBookmarkFolders({ session, fetchImpl });
+  }
+  if (work.source === 'x_folder_items') {
+    return fetchBookmarkFolderPage({
+      session,
+      folderId: work.scopeId,
+      cursor: work.cursor,
+      fetchImpl,
+    });
+  }
+  const error = new Error('Socialmemory requested an unsupported X sync source.');
+  error.code = 'unsupported_source';
+  throw error;
 }
 
-function getEntryTweetId(entry = {}) {
-  const entryId = String(entry?.entryId || entry?.sortIndex || '');
-  return (entryId.match(/tweet-(\d+)/) || [])[1] || '';
+function mcpCollectedFrom(itemType) {
+  return itemType === 'like' ? 'x_local_mcp_likes' : 'x_local_mcp_bookmarks';
 }
 
 export function parseTweetResult(result, entry = {}, itemType = 'bookmark') {
-  const tweet = unwrapTweetResult(result);
-  const legacy = tweet?.legacy || result?.legacy || {};
-  const userLegacy = getUserLegacy(tweet) || {};
-  const restId = String(tweet?.rest_id || result?.rest_id || legacy.id_str || legacy.id || getEntryTweetId(entry) || '');
-  const screen = String(userLegacy.screen_name || '').replace(/^@+/, '');
-  if (!restId) return null;
-  const card = tweet?.card || result?.card || {};
-  const media = extractPostMedia({ legacy, card });
-  const cardContext = extractCardContext(card);
-  const quotePost = extractQuotedPostContext({ tweet, result, currentSourceId: restId });
-  const xArticle = extractXArticleContext({ tweet, result, legacy, card });
-  const sourcePayload = compactObject({
-    collectedFrom: itemType === 'like' ? 'x_local_mcp_likes' : 'x_local_mcp_bookmarks',
-    quotePost,
-    xArticle,
-    card: cardContext,
+  return parseCoreTweetResult(result, entry, itemType, {
+    collectedFrom: mcpCollectedFrom,
   });
-  return {
-    id: restId,
-    sourceId: restId,
-    platform: 'x',
-    itemType,
-    type: itemType,
-    text: getTweetText(tweet, legacy),
-    url: screen ? `https://x.com/${screen}/status/${restId}` : `https://x.com/i/web/status/${restId}`,
-    siteName: 'X',
-    createdAt: String(legacy.created_at || ''),
-    authorName: cleanText(userLegacy.name),
-    authorHandle: screen ? `@${screen}` : '',
-    authorAvatarUrl: extractAuthorAvatar(userLegacy.profile_image_url_https, userLegacy.profile_image_url),
-    ...media,
-    sourcePayload,
-  };
 }
 
 export function parseLegacyTweet(tweet = {}) {
-  const legacy = tweet?.retweeted_status || tweet;
-  const userLegacy = legacy?.user || {};
-  const restId = String(legacy?.id_str || legacy?.id || '');
-  const screen = String(userLegacy?.screen_name || '').replace(/^@+/, '');
-  if (!restId || !screen) return null;
-  const card = legacy?.card || {};
-  const media = extractPostMedia({ legacy, card });
-  const cardContext = extractCardContext(card);
-  const quotePost = parseAttachedTweetContext(legacy?.quoted_status || tweet?.quoted_status);
-  return {
-    id: restId,
-    sourceId: restId,
-    platform: 'x',
-    itemType: 'like',
-    type: 'like',
-    text: getTweetText({ legacy }, legacy),
-    url: `https://x.com/${screen}/status/${restId}`,
-    siteName: 'X',
-    createdAt: String(legacy.created_at || ''),
-    authorName: cleanText(userLegacy.name),
-    authorHandle: screen ? `@${screen}` : '',
-    authorAvatarUrl: extractAuthorAvatar(userLegacy.profile_image_url_https, userLegacy.profile_image_url),
-    ...media,
-    sourcePayload: compactObject({
-      collectedFrom: 'x_local_mcp_likes_legacy',
-      quotePost,
-      card: cardContext,
-    }),
-  };
-}
-
-function findTweetResult(node, depth = 0, seen = new WeakSet()) {
-  if (!node || typeof node !== 'object' || depth > 10) return null;
-  if (seen.has(node)) return null;
-  seen.add(node);
-  const direct = node?.tweet_results?.result
-    || node?.tweetResult?.result
-    || node?.itemContent?.tweet_results?.result
-    || node?.itemContent?.tweetResult?.result;
-  if (direct) return direct;
-  if (node?.legacy || node?.rest_id || node?.tweet?.legacy || node?.tweet?.rest_id) return node;
-  if (Array.isArray(node)) {
-    for (const child of node) {
-      const result = findTweetResult(child, depth + 1, seen);
-      if (result) return result;
-    }
-    return null;
-  }
-  for (const value of Object.values(node)) {
-    const result = findTweetResult(value, depth + 1, seen);
-    if (result) return result;
-  }
-  return null;
-}
-
-function getTweetResultFromEntry(entry) {
-  const content = entry?.content || {};
-  const itemContent = content.itemContent
-    || entry?.item?.itemContent
-    || content.item?.itemContent
-    || content.items?.find((item) => item?.item?.itemContent)?.item?.itemContent
-    || entry?.items?.find((item) => item?.item?.itemContent)?.item?.itemContent;
-  return itemContent?.tweet_results?.result
-    || itemContent?.tweetResult?.result
-    || findTweetResult(entry);
-}
-
-function collectTimelineEntries(instructions = []) {
-  const entries = [];
-  for (const instruction of instructions) {
-    if (Array.isArray(instruction?.entries)) entries.push(...instruction.entries);
-    if (instruction?.entry) entries.push(instruction.entry);
-    if (Array.isArray(instruction?.addEntries?.entries)) entries.push(...instruction.addEntries.entries);
-    if (instruction?.replaceEntry?.entry) entries.push(instruction.replaceEntry.entry);
-  }
-  return entries;
-}
-
-function getBookmarkTimelineEntries(payload) {
-  return collectTimelineEntries(
-    payload?.data?.bookmark_timeline_v2?.timeline?.instructions
-    || payload?.data?.bookmark_collection_timeline?.timeline?.instructions
-    || []
-  );
-}
-
-function getLikesTimelineEntries(payload) {
-  return collectTimelineEntries(
-    payload?.data?.user?.result?.timeline?.timeline?.instructions
-    || payload?.data?.user?.result?.timeline_v2?.timeline?.instructions
-    || payload?.data?.timeline?.instructions
-    || []
-  );
-}
-
-function walkTimelineEntries(node, callback) {
-  if (!node || typeof node !== 'object') return;
-  if (Array.isArray(node)) {
-    node.forEach((child) => walkTimelineEntries(child, callback));
-    return;
-  }
-  const result = String(node.entryId || '').includes('tweet-')
-    ? getTweetResultFromEntry(node)
-    : findTweetResult(node);
-  if (result) {
-    callback(result, node);
-    return;
-  }
-  Object.values(node).forEach((child) => walkTimelineEntries(child, callback));
+  return parseCoreLegacyTweet(tweet, {
+    collectedFrom: 'x_local_mcp_likes_legacy',
+  });
 }
 
 export function extractItems(payload, itemType) {
-  const byId = new Map();
-  const entries = itemType === 'like' ? getLikesTimelineEntries(payload) : getBookmarkTimelineEntries(payload);
-  for (const entry of entries) {
-    if (!String(entry?.entryId || '').includes('tweet-')) continue;
-    const item = parseTweetResult(getTweetResultFromEntry(entry), entry, itemType);
-    if (item?.sourceId && !byId.has(item.sourceId)) byId.set(item.sourceId, item);
-  }
-  walkTimelineEntries(payload, (result, entry) => {
-    const item = parseTweetResult(result, entry, itemType);
-    if (item?.sourceId && !byId.has(item.sourceId)) byId.set(item.sourceId, item);
+  return extractCoreItems(payload, itemType, {
+    collectedFrom: mcpCollectedFrom,
   });
-  return Array.from(byId.values());
 }
 
 export function findBottomCursor(payload) {
-  const directCursor = getBookmarkTimelineEntries(payload)
-    .find((entry) => String(entry?.entryId || '').startsWith('cursor-bottom-'))?.content?.value;
-  if (directCursor) return String(directCursor);
-  let cursor = '';
-  function visit(node) {
-    if (!node || cursor || typeof node !== 'object') return;
-    if (Array.isArray(node)) {
-      node.forEach(visit);
-      return;
-    }
-    const entryId = String(node.entryId || '').toLowerCase();
-    const cursorType = String(node.cursorType || node.content?.cursorType || '').toLowerCase();
-    const value = node.value || node.content?.value;
-    if ((entryId.includes('cursor-bottom') || cursorType === 'bottom') && value) {
-      cursor = String(value);
-      return;
-    }
-    Object.values(node).forEach(visit);
-  }
-  visit(payload);
-  return cursor;
-}
-
-function decrementIdString(value) {
-  try {
-    const next = BigInt(String(value || '')) - 1n;
-    return next > 0n ? next.toString() : '';
-  } catch {
-    return '';
-  }
-}
-
-function getNextLegacyLikesMaxId(items = []) {
-  const ids = items.map((item) => String(item?.id_str || item?.id || '')).filter((value) => /^\d+$/.test(value));
-  if (!ids.length) return '';
-  const minId = ids.reduce((smallest, value) => (BigInt(value) < BigInt(smallest) ? value : smallest));
-  return decrementIdString(minId);
-}
-
-function hasNewOrUpdatedItems(report = {}) {
-  return Number(report.importedNew || 0) > 0 || Number(report.updatedExisting || 0) > 0;
+  return findCoreBottomCursor(payload);
 }
 
 export function mergeTotals(target, report = {}) {
@@ -1060,129 +604,84 @@ export function mergeTotals(target, report = {}) {
   target.likeSavedItems = Number(report.likeSavedItems || target.likeSavedItems || 0);
 }
 
-async function uploadItems({ syncRunId, source, items, totals, config, syncSource }) {
-  let lastReport = null;
-  const uploadItemsWithSource = addSyncSourceToItems(items, syncSource);
-  for (const chunk of chunkArray(uploadItemsWithSource, UPLOAD_CHUNK_SIZE)) {
-    const payload = await socialmemoryRequest('/api/agent/sync/items', {
-      method: 'POST',
-      config,
-      body: {
-        syncRunId,
-        source,
-        items: chunk,
-        client: 'socialmemory-mcp',
-      },
-    });
-    lastReport = payload.report || null;
-    mergeTotals(totals, payload.report || {});
-  }
-  return lastReport;
-}
-
-async function finishSync(syncRunId, status, error = '', metadata = {}, config = null) {
-  return socialmemoryRequest('/api/agent/sync/finish', {
+function syncV2Request(body, config) {
+  return socialmemoryRequest('/api/agent/sync/v2', {
     method: 'POST',
     config,
-    body: { syncRunId, status, error, metadata },
+    body: {
+      protocolVersion: SYNC_PROTOCOL_VERSION,
+      clientVersion: MCP_CLIENT_VERSION,
+      ...(body || {}),
+    },
   });
 }
 
-async function getSyncStatus(config = null) {
-  return socialmemoryRequest('/api/agent/sync/status', { config }).catch(() => null);
+function localSessionHash(session = {}) {
+  const userId = cleanText(session.userId);
+  if (userId) return sha256(`x-user:${userId}`);
+
+  const cookies = Object.fromEntries(
+    cleanText(session.cookieHeader)
+      .split(';')
+      .map((entry) => entry.trim().split('='))
+      .filter(([name, value]) => name && value)
+      .map(([name, ...value]) => [name, value.join('=')]),
+  );
+  if (cleanText(cookies.twid)) return sha256(`x-twid:${cleanText(cookies.twid)}`);
+  if (cleanText(cookies.auth_token)) return sha256(`x-auth:${cleanText(cookies.auth_token)}`);
+  return sha256(`x-profile:${cleanText(session.sessionId)}`);
 }
 
-async function syncBookmarks({ session, syncRunId, mode, pageSize, pageLimit, totals, config, syncSource }) {
-  let cursor = '';
-  const seenIds = new Set();
-  for (let pageIndex = 0; pageIndex < pageLimit; pageIndex += 1) {
-    const payload = await fetchBookmarksPage({ session, cursor, count: pageSize });
-    const items = extractItems(payload, 'bookmark').filter((item) => {
-      if (!item?.sourceId || seenIds.has(item.sourceId)) return false;
-      seenIds.add(item.sourceId);
-      return true;
-    });
-    totals.pagesFetched += 1;
-    totals.bookmarksFetched += items.length;
-    totals.rawItemsSeen += items.length;
-    const report = items.length ? await uploadItems({ syncRunId, source: 'x_bookmarks', items, totals, config, syncSource }) : null;
-    if (mode === 'recent' && (!items.length || !hasNewOrUpdatedItems(report))) {
-      totals.stoppedEarly = true;
-      break;
-    }
-    const nextCursor = findBottomCursor(payload);
-    if (!nextCursor || nextCursor === cursor) break;
-    cursor = nextCursor;
-    await delay(650 + Math.floor(Math.random() * 350));
-  }
+function resultMessage(status) {
+  const messages = {
+    success: 'Sync complete. Socialmemory reached the end of every required X source.',
+    in_progress: 'Sync is still in progress. Run sync_x_memory again to continue from the saved server checkpoint.',
+    paused_rate_limited: 'X asked socialmemory to wait. Run sync_x_memory again after retryAfter to continue the same sync.',
+    paused_safety_budget: 'The X request safety budget paused this run. Run sync_x_memory again to continue the same sync safely.',
+    paused_interrupted: 'The sync paused safely. Run sync_x_memory again to continue from the saved server checkpoint.',
+    needs_x_sign_in: 'The selected browser profile is no longer signed in to X. Sign in, then continue the same sync.',
+    partial: 'Some X sources finished, but at least one source could not be read safely. This is not a complete sync.',
+  };
+  return messages[status] || 'Sync status updated.';
 }
 
-async function syncLikes({ session, syncRunId, mode, pageSize, pageLimit, totals, config, syncSource }) {
-  let cursor = '';
-  let likeError = null;
-  const seenIds = new Set();
-  const userId = session.userId;
-  const screenName = await getViewerScreenName(session);
-  if (!userId) likeError = new Error('Could not read your X user id from local Chrome.');
-
-  if (userId) {
-    try {
-      for (let pageIndex = 0; pageIndex < pageLimit; pageIndex += 1) {
-        const payload = await fetchLikesPage({ session, userId, cursor, count: pageSize });
-        const items = extractItems(payload, 'like').filter((item) => {
-          if (!item?.sourceId || seenIds.has(item.sourceId)) return false;
-          seenIds.add(item.sourceId);
-          return true;
-        });
-        totals.pagesFetched += 1;
-        totals.likesFetched += items.length;
-        totals.rawItemsSeen += items.length;
-        const report = items.length ? await uploadItems({ syncRunId, source: 'x_likes', items, totals, config, syncSource }) : null;
-        if (mode === 'recent' && (!items.length || !hasNewOrUpdatedItems(report))) {
-          totals.stoppedEarly = true;
-          break;
-        }
-        const nextCursor = findBottomCursor(payload);
-        if (!nextCursor || nextCursor === cursor) break;
-        cursor = nextCursor;
-        await delay(650 + Math.floor(Math.random() * 350));
-      }
-    } catch (error) {
-      likeError = error;
-    }
-  }
-
-  if (totals.likesFetched > 0 && !likeError) return;
-
-  let maxId = '';
-  for (let pageIndex = 0; pageIndex < pageLimit; pageIndex += 1) {
-    const tweets = await fetchLegacyLikesPage({
-      session,
-      userId,
-      screenName,
-      maxId,
-      count: mode === 'recent' ? RECENT_PAGE_SIZE : LEGACY_LIKE_PAGE_SIZE,
-    });
-    const items = tweets.map(parseLegacyTweet).filter(Boolean).filter((item) => {
-      if (!item?.sourceId || seenIds.has(item.sourceId)) return false;
-      seenIds.add(item.sourceId);
-      return true;
-    });
-    totals.pagesFetched += 1;
-    totals.likesFetched += items.length;
-    totals.rawItemsSeen += items.length;
-    const report = items.length ? await uploadItems({ syncRunId, source: 'x_likes', items, totals, config, syncSource }) : null;
-    if (mode === 'recent' && (!items.length || !hasNewOrUpdatedItems(report))) {
-      totals.stoppedEarly = true;
-      break;
-    }
-    const nextMaxId = getNextLegacyLikesMaxId(tweets);
-    if (!nextMaxId || nextMaxId === maxId || tweets.length === 0) break;
-    maxId = nextMaxId;
-    await delay(650 + Math.floor(Math.random() * 350));
-  }
+function publicRunCounters(run = {}) {
+  return {
+    pagesFetched: Number(run?.pagesFetched || 0),
+    postsChecked: Number(run?.rawItemsSeen || 0),
+    newUniquePosts: Number(run?.newUniqueItems || 0),
+    updatedPosts: Number(run?.updatedExisting || 0),
+    knownPosts: Number(run?.knownItems || 0),
+    invalidPosts: Number(run?.invalidItems || 0),
+    totalSavedItems: Number(run?.totalSavedItems || 0),
+  };
 }
 
+function syncResponse({ status, runId, mode, run = null, result = {}, extra = {} }) {
+  const terminal = status === 'success'
+    || status === 'error'
+    || (status === 'partial' && result.resumable === false);
+  return {
+    status,
+    syncRunId: runId,
+    mode,
+    terminal,
+    continuationRequired: !terminal && status !== 'skipped',
+    message: resultMessage(status),
+    retryAfter: result.retryAfter || run?.retryAfter || '',
+    pagesCommittedThisCall: Number(result.pagesCommitted || 0),
+    xRequestsThisCall: Number(result.xRequests || 0),
+    ...publicRunCounters(run),
+    sources: Array.isArray(run?.sources) ? run.sources : [],
+    ...extra,
+  };
+}
+
+/**
+ * Runs one bounded MCP sync slice. Repeated tool calls resume the server-owned
+ * cursor from a private local checkpoint; no browser/account metadata is added
+ * to saved posts or sent to socialmemory.
+ */
 export async function syncXMemory({
   mode = 'recent',
   force = false,
@@ -1192,86 +691,242 @@ export async function syncXMemory({
   readSession = readXBrowserSession,
   readSessions = readXBrowserSessions,
   loadPreference = loadXSessionPreference,
+  loadSyncStateFn = loadXSyncState,
+  saveSyncStateFn = saveXSyncState,
+  stateHomedir = os.homedir(),
+  fetchImpl = globalThis.fetch,
+  maxPages = PAGES_PER_CALL,
+  maxDurationMs = CALL_DURATION_MS,
+  delayFn,
 } = {}) {
-  const normalizedMode = mode === 'full' ? 'full' : 'recent';
+  const requestedMode = mode === 'full' ? 'full' : 'incremental';
   const config = await getConfig();
-  const sessions = await discoverXSyncSessions({ browser, readSession, readSessions });
-  const preference = !xHandle && !sessionId ? await loadPreference().catch(() => null) : null;
-  const selection = selectXSyncSession({ sessions, xHandle, sessionId, preference });
-  if (selection.needsSelection) return selection.needsSelection;
-  if (selection.error) return selection.error;
+  const stateOptions = {
+    homedir: stateHomedir,
+    credentialKey: credentialStateKey(config),
+  };
+  let local = normalizeLocalSyncState(await loadSyncStateFn(stateOptions).catch(() => ({})));
+  let session = null;
+  if (local.active && local.selectedSessionId && !xHandle && !sessionId) {
+    const candidates = await loadXSessionCandidates({ browser, readSession, readSessions });
+    session = candidates.find((candidate) => candidate.sessionId === local.selectedSessionId) || null;
+  }
+  if (!session) {
+    const sessions = await discoverXSyncSessions({
+      browser,
+      readSession,
+      readSessions,
+      fetchImpl,
+    });
+    const preference = !xHandle && !sessionId ? await loadPreference().catch(() => null) : null;
+    const selection = selectXSyncSession({ sessions, xHandle, sessionId, preference });
+    if (selection.needsSelection) return selection.needsSelection;
+    if (selection.error) return selection.error;
+    session = selection.session;
+  }
+  const sessionHash = localSessionHash(session);
+  const request = (body) => syncV2Request(body, config);
 
-  const session = selection.session;
-  const syncSource = buildSyncSourceMetadata(session);
-  const start = await socialmemoryRequest('/api/agent/sync/start', {
-    method: 'POST',
-    config,
-    body: {
-      mode: normalizedMode,
-      force: Boolean(force),
-      client: 'socialmemory-mcp',
-      syncSource,
-    },
-  });
+  if (local.active && local.runId && local.sessionHash !== sessionHash) {
+    const run = await request({
+      action: 'pause',
+      runId: local.runId,
+      reason: 'interrupted',
+      errorCode: 'x_session_changed',
+      errorMessage: 'The selected X account changed before this sync finished.',
+    }).catch(() => null);
 
-  if (start.skipped) {
-    const statusPayload = await getSyncStatus(config);
-    return {
-      status: 'skipped',
-      reason: start.reason || 'cooldown',
-      cooldownUntil: start.cooldownUntil || '',
-      latestRun: start.latestRun || null,
-      syncSource,
-      archive: statusPayload?.archive || null,
-      semanticIndex: statusPayload?.semanticIndex || statusPayload?.archive?.semanticIndex || null,
-    };
+    if (requestedMode === 'full' && force) {
+      await request({
+        action: 'abandon',
+        runId: local.runId,
+        reason: 'restart',
+        errorCode: 'x_session_changed',
+        errorMessage: 'The user approved a full scan for a different X account.',
+      });
+      local = await saveSyncStateFn({
+        ...local,
+        active: false,
+        paused: false,
+        runId: '',
+        selectedSessionId: '',
+        sessionHash: '',
+        requestsUsed: 0,
+        lastStatus: 'canceled',
+      }, stateOptions);
+    } else {
+      local = await saveSyncStateFn({
+        ...local,
+        active: true,
+        paused: true,
+        lastStatus: 'paused_interrupted',
+      }, stateOptions);
+      return syncResponse({
+        status: 'paused_interrupted',
+        runId: local.runId,
+        mode: local.mode,
+        run,
+        extra: {
+          continuationRequired: true,
+          message: 'The selected X account changed, so socialmemory paused before reusing the old account cursor. Select the original profile to continue, or explicitly run a full forced sync to abandon this run and scan the new account from the beginning.',
+        },
+      });
+    }
   }
 
-  const syncRunId = start.run?.id;
-  if (!syncRunId) throw new Error('Socialmemory did not return a sync run id.');
-
-  const totals = {
-    status: 'running',
-    mode: normalizedMode,
-    syncRunId,
-    pagesFetched: 0,
-    rawItemsSeen: 0,
-    bookmarksFetched: 0,
-    likesFetched: 0,
-    uploadedItems: 0,
-    importedNew: 0,
-    updatedExisting: 0,
-    duplicatesSkipped: 0,
-    invalidSkipped: 0,
-    totalSavedItems: 0,
-    bookmarkSavedItems: 0,
-    likeSavedItems: 0,
-    stoppedEarly: false,
-    syncSource,
-  };
-
-  try {
-    const pageSize = normalizedMode === 'recent' ? RECENT_PAGE_SIZE : FULL_PAGE_SIZE;
-    const pageLimit = normalizedMode === 'recent' ? RECENT_PAGE_LIMIT : FULL_PAGE_LIMIT;
-
-    await syncBookmarks({ session, syncRunId, mode: normalizedMode, pageSize, pageLimit, totals, config, syncSource });
-    await syncLikes({ session, syncRunId, mode: normalizedMode, pageSize, pageLimit, totals, config, syncSource });
-
-    if (totals.bookmarksFetched === 0 && totals.likesFetched === 0) {
-      throw new Error('X returned zero saved entries. Open X in Chrome, confirm bookmarks or likes are visible, then run sync again.');
+  let runId = local.active ? cleanText(local.runId) : '';
+  let effectiveMode = local.active ? local.mode : requestedMode;
+  if (!runId) {
+    effectiveMode = requestedMode === 'full'
+      || (local.lastCompletedSessionHash && local.lastCompletedSessionHash !== sessionHash)
+      ? 'full'
+      : 'incremental';
+    const start = await request({
+      action: 'start',
+      mode: effectiveMode,
+      force: Boolean(force),
+      metadata: { releaseChannel: 'mcp' },
+    });
+    if (start.skipped) {
+      return {
+        status: 'skipped',
+        terminal: false,
+        continuationRequired: start.reason === 'in_progress',
+        reason: start.reason || 'cooldown',
+        cooldownUntil: start.cooldownUntil || '',
+        message: start.reason === 'in_progress'
+          ? 'Another sync client is already updating this archive. Continue that sync before starting an MCP sync.'
+          : 'A recent MCP sync already completed. Wait until cooldownUntil or explicitly force a recovery sync.',
+        run: start.run || null,
+      };
     }
 
-    const finished = await finishSync(syncRunId, 'success', '', totals, config);
-    const statusPayload = await getSyncStatus(config);
-    return {
-      ...totals,
-      status: 'success',
-      run: finished.run || null,
-      archive: statusPayload?.archive || null,
-      semanticIndex: statusPayload?.semanticIndex || statusPayload?.archive?.semanticIndex || null,
-    };
-  } catch (error) {
-    await finishSync(syncRunId, 'error', error?.message || 'X sync failed.', totals, config).catch(() => null);
-    throw error;
+    runId = cleanText(start.run?.id);
+    if (!runId) throw new Error('Socialmemory did not return a resumable sync id.');
+    if (start.resumed) {
+      const run = await request({
+        action: 'pause',
+        runId,
+        reason: 'interrupted',
+        errorCode: 'missing_local_checkpoint',
+        errorMessage: 'The local MCP checkpoint was missing when this run resumed.',
+      }).catch(() => start.run || null);
+      local = await saveSyncStateFn({
+        ...local,
+        active: true,
+        paused: true,
+        runId,
+        mode: effectiveMode,
+        selectedSessionId: session.sessionId || '',
+        sessionHash,
+        requestsUsed: 0,
+        startedAt: start.run?.startedAt || new Date().toISOString(),
+        lastStatus: 'paused_interrupted',
+      }, stateOptions);
+      return syncResponse({
+        status: 'paused_interrupted',
+        runId,
+        mode: effectiveMode,
+        run,
+        extra: {
+          message: 'Socialmemory found an unfinished MCP run but its private local browser checkpoint was missing. It paused safely; run sync_x_memory again with this same browser profile to continue.',
+        },
+      });
+    }
+
+    local = await saveSyncStateFn({
+      ...local,
+      active: true,
+      paused: false,
+      runId,
+      mode: effectiveMode,
+      selectedSessionId: session.sessionId || '',
+      sessionHash,
+      requestsUsed: 0,
+      startedAt: new Date().toISOString(),
+      lastStatus: 'running',
+    }, stateOptions);
   }
+
+  if (local.lastStatus === 'paused_safety_budget') {
+    local = await saveSyncStateFn({
+      ...local,
+      requestsUsed: 0,
+      paused: false,
+      lastStatus: 'running',
+    }, stateOptions);
+  }
+  if (local.active && runId && local.lastStatus === 'partial') {
+    await request({ action: 'continue', runId });
+    local = await saveSyncStateFn({
+      ...local,
+      paused: false,
+      lastStatus: 'running',
+    }, stateOptions);
+  }
+  const requestBudget = effectiveMode === 'full' ? FULL_X_REQUEST_BUDGET : INCREMENTAL_X_REQUEST_BUDGET;
+  const remainingBudget = Math.max(0, requestBudget - Number(local.requestsUsed || 0));
+
+  const result = await runSyncV2Slice({
+    runId,
+    request,
+    fetchWork: (work) => fetchSyncWork(work, session, { fetchImpl }),
+    maxPages,
+    maxDurationMs,
+    xRequestBudget: remainingBudget,
+    resume: true,
+    ...(typeof delayFn === 'function' ? { delayFn } : {}),
+  });
+  const requestsUsed = Number(local.requestsUsed || 0) + Number(result.xRequests || 0);
+  const run = result.run || await request({ action: 'status', runId }).catch(() => null);
+  const effectiveResult = {
+    ...result,
+    resumable: result.resumable ?? run?.resumable,
+  };
+  const resumablePartial = result.status === 'partial' && effectiveResult.resumable !== false;
+
+  if (result.status === 'success') {
+    await saveSyncStateFn({
+      ...local,
+      active: false,
+      paused: false,
+      runId: '',
+      sessionHash: '',
+      requestsUsed: 0,
+      lastStatus: 'success',
+      lastCompletedSessionHash: sessionHash,
+      lastCompletedAt: new Date().toISOString(),
+    }, stateOptions);
+  } else if (result.status === 'partial' && !resumablePartial) {
+    await saveSyncStateFn({
+      ...local,
+      active: false,
+      paused: false,
+      runId: '',
+      sessionHash: '',
+      requestsUsed: 0,
+      lastStatus: 'partial',
+    }, stateOptions);
+  } else {
+    await saveSyncStateFn({
+      ...local,
+      active: true,
+      paused: result.status.startsWith('paused_')
+        || result.status === 'needs_x_sign_in'
+        || resumablePartial,
+      runId,
+      mode: effectiveMode,
+      sessionHash,
+      requestsUsed,
+      lastStatus: result.status,
+    }, stateOptions);
+  }
+
+  return syncResponse({
+    status: result.status,
+    runId,
+    mode: effectiveMode,
+    run,
+    result: effectiveResult,
+  });
 }

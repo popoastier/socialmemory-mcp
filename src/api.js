@@ -29,6 +29,8 @@ export async function socialmemoryRequest(path, { method = 'GET', body = null, c
       const message = payload?.error || `Socialmemory request failed with status ${response.status}.`;
       const error = new Error(sanitizeText(message, [token]));
       error.status = response.status;
+      error.code = sanitizeText(payload?.code || '', [token]).slice(0, 120);
+      if (typeof payload?.retryable === 'boolean') error.retryable = payload.retryable;
       error.payload = safePayload;
       throw error;
     }

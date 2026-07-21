@@ -37,9 +37,9 @@ function usage() {
 
 Commands:
   socialmemory login [--base-url URL] [--token-stdin]
-  socialmemory logout
+  socialmemory logout [--local-only]
   socialmemory status [--json]
-  socialmemory doctor [--json] [--browser chrome|chromium|brave|edge] [--x-handle HANDLE] [--session-id ID]
+  socialmemory doctor [--json] [--require-release-capabilities] [--browser chrome|chromium|brave|edge] [--x-handle HANDLE] [--session-id ID]
   socialmemory sync [--mode recent|full] [--force] [--browser chrome|chromium|brave|edge] [--x-handle HANDLE] [--session-id ID]
   socialmemory setup codex [--base-url URL] [--browser chrome|chromium|brave|edge] [--x-handle HANDLE] [--session-id ID]
 
@@ -47,7 +47,7 @@ Advanced fallback:
   ${ENV_AGENT_TOKEN}=... socialmemory status`;
 }
 
-function parseArgs(argv) {
+export function parseArgs(argv) {
   const [command = 'help', ...rest] = argv;
   const flags = { _: [] };
 
@@ -59,7 +59,7 @@ function parseArgs(argv) {
     }
     const [rawKey, inlineValue] = arg.slice(2).split('=', 2);
     const key = rawKey.replace(/-([a-z])/g, (_, char) => char.toUpperCase());
-    if (['force', 'json', 'help', 'tokenStdin'].includes(key)) {
+    if (['force', 'json', 'help', 'tokenStdin', 'localOnly', 'requireReleaseCapabilities'].includes(key)) {
       flags[key] = inlineValue === undefined ? true : inlineValue !== 'false';
     } else {
       flags[key] = inlineValue ?? rest[index + 1] ?? '';
@@ -191,7 +191,7 @@ function buildSetupCommand(flags = {}, session = {}) {
     'npx',
     '-y',
     '--package',
-    '@popoastier/socialmemory-mcp@latest',
+    '@socialmemory/mcp@latest',
     'socialmemory',
     'setup',
     'codex',
@@ -364,9 +364,33 @@ async function commandLogin(flags) {
   return 1;
 }
 
-async function commandLogout() {
-  const result = await clearStoredCredential();
-  console.log(result.removed ? 'Removed the local socialmemory credential.' : 'No local socialmemory credential was stored.');
+export async function commandLogout(flags = {}, {
+  loadCredentialFn = loadCredentialOptional,
+  requestFn = socialmemoryRequest,
+  clearCredentialFn = clearStoredCredential,
+} = {}) {
+  const credential = await loadCredentialFn();
+  if (credential && !flags.localOnly) {
+    try {
+      await requestFn('/api/agent/logout', {
+        method: 'POST',
+        config: credential,
+      });
+      console.log('Revoked this Agent Access credential on the socialmemory server.');
+    } catch (error) {
+      if (error?.status !== 401) throw error;
+      console.log('This Agent Access credential was already inactive on the socialmemory server.');
+    }
+  } else if (credential && flags.localOnly) {
+    console.log('Keeping the server credential active because --local-only was requested.');
+  }
+
+  if (credential?.source === 'env') {
+    console.log('The stored local credential was not changed because this command used the environment credential.');
+  } else {
+    const result = await clearCredentialFn();
+    console.log(result.removed ? 'Removed the local socialmemory credential.' : 'No local socialmemory credential was stored.');
+  }
   if (process.env[ENV_AGENT_TOKEN]) {
     console.log(`${ENV_AGENT_TOKEN} is still set in this shell, so commands here will keep using that advanced fallback.`);
   }
@@ -423,23 +447,54 @@ function getLatestSyncStatus(payload = {}) {
   return String(archive.latestSyncStatus || latestRun.status || '').trim().toLowerCase();
 }
 
-function needsFirstFullSync(payload = {}) {
-  const archive = payload.archive || {};
+function getArchiveReadiness(payload = {}) {
   const latestRun = payload.latestRun || {};
+  const status = String(latestRun.status || latestRun.state || getLatestSyncStatus(payload)).trim().toLowerCase();
+  const protocolVersion = Number(latestRun.protocolVersion || latestRun.protocol_version || 0);
+  const completionReason = String(latestRun.completionReason || latestRun.completion_reason || '').trim();
   const totalSavedItems = getArchiveTotal(payload);
-  const latestStatus = getLatestSyncStatus(payload);
-  const hasCompletedSync = Boolean(archive.latestSyncCompletedAt || latestRun.completedAt);
-
-  if (latestStatus === 'running') return false;
-  if (totalSavedItems <= 0) return true;
-  if (!latestStatus || latestStatus === 'never') return true;
-  if (!hasCompletedSync && latestStatus !== 'success') return true;
-  if (['error', 'failed', 'canceled', 'cancelled'].includes(latestStatus)) return true;
-  return false;
+  return {
+    totalSavedItems,
+    usable: totalSavedItems > 0,
+    complete: protocolVersion === 2
+      && status === 'success'
+      && completionReason === 'all_sources_complete',
+  };
 }
 
-function isReadyToSearch(payload = {}) {
-  return getArchiveTotal(payload) > 0;
+function needsFirstFullSync(payload = {}) {
+  return !getArchiveReadiness(payload).complete;
+}
+
+function isRecoverableSetupSync(syncResult = {}) {
+  const status = String(syncResult?.status || '').trim().toLowerCase();
+  if (status === 'in_progress' || status === 'skipped') return true;
+  if (status.startsWith('paused_')) return syncResult?.resumable !== false;
+  return syncResult?.terminal === false && syncResult?.continuationRequired === true;
+}
+
+async function runSyncUntilBoundary(syncFn, args, { reportProgress = false } = {}) {
+  let result = await syncFn(args);
+  let previousProgress = '';
+  let stagnantSlices = 0;
+
+  while (result?.status === 'in_progress') {
+    const progress = `${Number(result.pagesFetched || 0)}:${Number(result.postsChecked || 0)}`;
+    stagnantSlices = progress === previousProgress ? stagnantSlices + 1 : 0;
+    previousProgress = progress;
+    if (reportProgress) {
+      console.log(`Syncing: ${Number(result.postsChecked || 0).toLocaleString()} posts checked. Continuing from the saved checkpoint...`);
+    }
+    if (stagnantSlices >= 3) {
+      return {
+        ...result,
+        message: 'Sync is still in progress but did not advance across three bounded attempts. Run the same sync command again to continue safely.',
+      };
+    }
+    result = await syncFn(args);
+  }
+
+  return result;
 }
 
 async function ensureFirstFullSync(flags, {
@@ -448,19 +503,19 @@ async function ensureFirstFullSync(flags, {
 } = {}) {
   const initial = await statusContextFn(flags);
   if (!initial.credential) return { status: 'not_logged_in', payload: null, syncResult: null };
-  if (!needsFirstFullSync(initial.payload)) return { status: 'already_ready', payload: initial.payload, syncResult: null };
+  if (!needsFirstFullSync(initial.payload)) return { status: 'already_complete', payload: initial.payload, syncResult: null };
 
   console.log('');
   console.log('Your archive is empty or has never finished syncing.');
-  console.log('Starting the first full X sync now so socialmemory is ready to search.');
+  console.log('Starting the first full X sync now so socialmemory can verify the complete archive.');
 
-  const syncResult = await syncFn({
+  const syncResult = await runSyncUntilBoundary(syncFn, {
     mode: 'full',
     force: true,
     browser: isBrowserName(flags.browser) ? flags.browser : '',
     xHandle: flags.xHandle || '',
     sessionId: flags.sessionId || '',
-  });
+  }, { reportProgress: true });
   const finalPayload = syncResult?.archive ? {
     archive: syncResult.archive,
     latestRun: syncResult.run || syncResult.latestRun || null,
@@ -493,7 +548,7 @@ export async function runDoctorChecks(flags = {}, {
   checks.push({
     name: 'Credential storage',
     ok: true,
-    detail: storageInfo.keychainAvailable ? 'macOS Keychain available' : `Keychain unavailable; file fallback at ${storageInfo.filePath}`,
+    detail: storageInfo.keychainAvailable ? 'macOS Keychain available' : 'Keychain unavailable; protected local file fallback active',
   });
   checks.push({
     name: 'Credential',
@@ -503,8 +558,27 @@ export async function runDoctorChecks(flags = {}, {
 
   if (credential) {
     try {
-      await requestFn('/api/agent/sync/status', { config: credential });
+      const statusPayload = await requestFn('/api/agent/sync/status', { config: credential });
       checks.push({ name: 'Server access', ok: true, detail: credential.baseUrl });
+      const capabilities = statusPayload?.capabilities || {};
+      checks.push({
+        name: 'Server compatibility',
+        ok: capabilities.syncProtocolV2 === true,
+        blocking: true,
+        detail: capabilities.syncProtocolV2 === true
+          ? `Sync protocol v2 available for MCP ${capabilities.minimumMcpVersion || '0.2.0'}`
+          : 'Required Sync protocol v2 is disabled or unavailable',
+      });
+      checks.push({
+        name: 'Exact archive listing',
+        ok: capabilities.agentExactList === true,
+        blocking: Boolean(flags.requireReleaseCapabilities),
+        detail: capabilities.agentExactList === true
+          ? 'Available'
+          : flags.requireReleaseCapabilities
+            ? 'Not available; MCP 0.2.0 must not be released to this server'
+            : 'Not available in this rollout; other staging validations can continue',
+      });
     } catch (error) {
       checks.push({ name: 'Server access', ok: false, detail: sanitizeText(error?.message || 'request failed') });
     }
@@ -552,7 +626,10 @@ export async function runDoctorChecks(flags = {}, {
 }
 
 export function buildDoctorResult(checks) {
-  return { checks, ok: checks.every((check) => check.ok) };
+  return {
+    checks,
+    ok: checks.every((check) => check.ok || check.blocking === false),
+  };
 }
 
 async function commandDoctor(flags) {
@@ -564,22 +641,23 @@ async function commandDoctor(flags) {
   }
 
   for (const check of checks) {
-    console.log(`${check.ok ? 'ok' : 'needs attention'} - ${check.name}: ${check.detail}`);
+    const label = check.ok ? 'ok' : check.blocking === false ? 'unavailable' : 'needs attention';
+    console.log(`${label} - ${check.name}: ${check.detail}`);
   }
-  return checks.every((check) => check.ok) ? 0 : 1;
+  return buildDoctorResult(checks).ok ? 0 : 1;
 }
 
 async function commandSync(flags) {
   applyBaseUrlFlag(flags);
   const mode = flags.mode === 'full' ? 'full' : 'recent';
   const browser = isBrowserName(flags.browser) ? flags.browser : '';
-  const result = await syncXMemory({
+  const result = await runSyncUntilBoundary(syncXMemory, {
     mode,
     force: Boolean(flags.force),
     browser,
     xHandle: flags.xHandle || '',
     sessionId: flags.sessionId || '',
-  });
+  }, { reportProgress: true });
   if (result?.status === 'needs_selection' || result?.status === 'selection_not_found') {
     console.log(result.message || 'Choose one detected X account before syncing.');
     for (const account of result.detectedAccounts || []) {
@@ -642,23 +720,37 @@ export async function commandSetupCodex(flags, {
     console.log('The `socialmemory login` command did not finish, so setup could not check or sync your archive.');
     return 1;
   }
-  if (firstSync.syncResult?.status === 'success') {
+  const readiness = getArchiveReadiness(firstSync.payload || {});
+  if (firstSync.status === 'already_complete') {
+    console.log('The archive already has a verified complete v2 sync, so setup will not run another full sync.');
+  } else if (readiness.complete) {
     const archive = firstSync.payload?.archive || {};
-    console.log(`First full sync finished: ${archive.totalSavedItems ?? firstSync.syncResult.totalSavedItems ?? 0} saved X posts are ready.`);
+    console.log(`First full sync finished: ${archive.totalSavedItems ?? firstSync.syncResult?.totalSavedItems ?? 0} saved X posts are ready.`);
   } else if (firstSync.syncResult?.status === 'skipped') {
     console.log('A sync is already running or was started very recently, so socialmemory did not start another one.');
-  } else if (firstSync.status === 'already_ready') {
-    console.log('Archive already has saved X posts, so setup will not run another full sync.');
+  } else if (readiness.usable) {
+    console.log(`${readiness.totalSavedItems.toLocaleString()} saved X posts are already usable, but the full sync is not complete.`);
+  } else {
+    console.log('The full sync is not complete and no saved X posts are available yet.');
   }
 
   await statusFn(flags);
   console.log('');
-  if (isReadyToSearch(firstSync.payload)) {
+  if (readiness.complete) {
     console.log('Done. Socialmemory is installed in Codex and ready to search.');
-  } else {
-    console.log('Done. Socialmemory is installed in Codex, but your archive is not ready to search yet. Run socialmemory sync --mode full after any current sync finishes.');
+    return 0;
   }
-  return 0;
+  if (readiness.usable) {
+    console.log('Done. Socialmemory is installed and the library is usable, but the first full sync is not complete. Run socialmemory sync --mode full --force to continue it.');
+    return 0;
+  }
+  if (isRecoverableSetupSync(firstSync.syncResult)) {
+    console.log('Done. Socialmemory is installed and connected. The library is still empty because the first full sync is not complete. Run socialmemory sync --mode full --force to continue it safely.');
+    return 0;
+  }
+  const blocker = sanitizeText(firstSync.syncResult?.message || 'The first sync stopped without a verified complete or recoverable state.');
+  console.log(`Socialmemory is installed and connected, but the first sync hit a blocking error: ${blocker}`);
+  return 1;
 }
 
 async function commandSetup(flags) {

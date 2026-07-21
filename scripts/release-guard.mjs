@@ -2,11 +2,11 @@ import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 
-const expectedPackageName = "@popoastier/socialmemory-mcp";
-const expectedRepo = "popoastier/socialmemory-mcp";
-const expectedRepoUrl = "https://github.com/popoastier/socialmemory-mcp";
-const expectedGitUser = "popoastier";
-const expectedGitEmail = "297295258+popoastier@users.noreply.github.com";
+const expectedPackageName = "@socialmemory/mcp";
+const expectedRepo = "kennyberg/socialmemory-mcp";
+const expectedRepoUrl = "https://github.com/kennyberg/socialmemory-mcp";
+const expectedGitUser = "Kenny";
+const expectedGitEmail = "52071463+kennyberg@users.noreply.github.com";
 
 function fail(message) {
   console.error(`release guard failed: ${message}`);
@@ -68,6 +68,9 @@ if (existsSync(packageLockPath)) {
   if (packageLock.name !== expectedPackageName) {
     fail(`package-lock name must be ${expectedPackageName}`);
   }
+  if (packageLock.version !== packageJson.version || packageLock.packages?.[""]?.version !== packageJson.version) {
+    fail("package-lock version must match package.json");
+  }
 }
 
 if (existsSync(path.join(cwd, ".npmrc"))) {
@@ -79,11 +82,27 @@ if (process.env.GITHUB_ACTIONS === "true") {
     fail(`GitHub Actions repository must be ${expectedRepo}`);
   }
 
-  if (process.env.GITHUB_REF?.startsWith("refs/tags/")) {
-    const expectedTag = `v${packageJson.version}`;
-    if (process.env.GITHUB_REF_NAME !== expectedTag) {
-      fail(`release tag must be ${expectedTag}, found ${process.env.GITHUB_REF_NAME}`);
-    }
+  if (process.env.GITHUB_EVENT_NAME !== "push") {
+    fail("GitHub publication must be triggered by a tag push");
+  }
+
+  if (!process.env.GITHUB_REF?.startsWith("refs/tags/")) {
+    fail("GitHub publication requires a tag ref");
+  }
+
+  const expectedTag = `v${packageJson.version}`;
+  if (process.env.GITHUB_REF_NAME !== expectedTag) {
+    fail(`release tag must be ${expectedTag}, found ${process.env.GITHUB_REF_NAME}`);
+  }
+
+  const releaseCommit = process.env.GITHUB_SHA || "HEAD";
+  try {
+    execFileSync("git", ["merge-base", "--is-ancestor", releaseCommit, "origin/main"], {
+      cwd,
+      stdio: "ignore",
+    });
+  } catch {
+    fail("release tag commit must be contained in origin/main");
   }
 
   console.log("release guard passed");
@@ -94,6 +113,12 @@ const gitTopLevel = git(["rev-parse", "--show-toplevel"]);
 const isStandaloneReleaseRepo = gitTopLevel && path.resolve(gitTopLevel) === path.resolve(cwd);
 
 if (isStandaloneReleaseRepo) {
+  const allowDirty = process.argv.includes("--allow-dirty");
+  const status = git(["status", "--porcelain"]);
+  if (status && !allowDirty) {
+    fail("release repository must be clean (or use --allow-dirty only while reviewing a freshly synced candidate)");
+  }
+
   const origin = normalizedRemote(git(["remote", "get-url", "origin"]));
   if (origin !== expectedRepo) {
     fail(`git origin must be ${expectedRepoUrl}`);

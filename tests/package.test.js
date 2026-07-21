@@ -15,14 +15,20 @@ async function readJson(path) {
 test('MCP server metadata version matches the npm package version', async () => {
   const packageJson = await readJson('../package.json');
   const source = await fs.readFile(new URL('../src/index.js', import.meta.url), 'utf8');
+  const syncSource = await fs.readFile(new URL('../src/x-sync.js', import.meta.url), 'utf8');
 
   assert.match(source, new RegExp(`SERVER_VERSION = '${packageJson.version}'`));
+  assert.match(syncSource, new RegExp(`MCP_CLIENT_VERSION = '${packageJson.version}'`));
 });
 
 test('MCP search exposes candidates for agent judgment instead of a generated answer', async () => {
   const source = await fs.readFile(new URL('../src/index.js', import.meta.url), 'utf8');
 
   assert.match(source, /name: 'search_saved_x'/);
+  assert.match(source, /name: 'list_saved_x'/);
+  assert.match(source, /Date bounds filter when each X post was published/);
+  assert.match(source, /X does not provide the time the user pressed Like or Bookmark/);
+  assert.match(source, /queryExhausted/);
   assert.match(source, /intent: \{ type: 'string'/);
   assert.match(source, /probes: \{/);
   assert.match(source, /meaningQuery: \{ type: 'string'/);
@@ -30,6 +36,37 @@ test('MCP search exposes candidates for agent judgment instead of a generated an
   assert.doesNotMatch(source, /buildSearchAnswer/);
   assert.doesNotMatch(source, /likely matches/);
   assert.doesNotMatch(source, /answerInstructions/);
+});
+
+test('every packaged plugin manifest matches the MCP release version', async () => {
+  const packageJson = await readJson('../package.json');
+  const codex = await readJson('../plugins/socialmemory/.codex-plugin/plugin.json');
+  const claude = await readJson('../plugins/socialmemory/.claude-plugin/plugin.json');
+
+  assert.equal(codex.version, packageJson.version);
+  assert.equal(claude.version, packageJson.version);
+});
+
+test('package lock and direct runtime dependencies are release reproducible', async () => {
+  const packageJson = await readJson('../package.json');
+  const packageLock = await readJson('../package-lock.json');
+
+  assert.equal(packageLock.version, packageJson.version);
+  assert.equal(packageLock.packages[''].version, packageJson.version);
+  for (const version of Object.values(packageJson.dependencies || {})) {
+    assert.match(version, /^\d+\.\d+\.\d+$/, `direct dependency ${version} must be pinned exactly`);
+  }
+});
+
+test('bundled skill routes exhaustive date requests through honest exact listing', async () => {
+  const skill = await fs.readFile(new URL('../plugins/socialmemory/skills/socialmemory/SKILL.md', import.meta.url), 'utf8');
+
+  assert.match(skill, /Use `list_saved_x` for exact or exhaustive requests/);
+  assert.match(skill, /publication time, not when the user pressed Like or Bookmark/);
+  assert.match(skill, /follow `nextCursor` until `queryExhausted` is `true`/);
+  assert.match(skill, /Track `enumeratedCount` and `readCount` separately/);
+  assert.match(skill, /Never use relevance-search candidates as proof of an archive-wide total/);
+  assert.match(skill, /Do not switch to browser automation or live X/);
 });
 
 test('npm package includes the Codex plugin, skill, marketplace, and logo files', async () => {

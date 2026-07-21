@@ -2,7 +2,10 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   buildBatchReadRequest,
+  buildBatchReadResponse,
   buildCandidateResponse,
+  buildExactListRequest,
+  buildExactListResponse,
   buildSearchRequest,
 } from '../src/retrieval.js';
 
@@ -60,4 +63,57 @@ test('search requests preserve a bounded later-page offset', () => {
 test('batch reads cap and deduplicate candidate ids', () => {
   assert.deepEqual(buildBatchReadRequest({ ids: [' one ', 'one', 'two'] }), { ids: ['one', 'two'] });
   assert.throws(() => buildBatchReadRequest({ ids: [] }), /Choose at least one saved post id/);
+});
+
+test('exact listing preserves publication bounds and deterministic filters', () => {
+  assert.deepEqual(buildExactListRequest({
+    savedAs: 'either',
+    publishedFrom: '2026-07-10T00:00:00-07:00',
+    publishedBefore: '2026-07-14T00:00:00-07:00',
+    authorHandles: ['@Alice', '@Alice'],
+    folderIds: ['folder-1'],
+    tags: ['#AI'],
+    contentTypes: ['video'],
+    favoritesOnly: true,
+    hasNotes: false,
+    pageSize: 500,
+    cursor: 'opaque-cursor',
+  }), {
+    savedAs: 'either',
+    publishedFrom: '2026-07-10T00:00:00-07:00',
+    publishedBefore: '2026-07-14T00:00:00-07:00',
+    authorHandles: ['Alice'],
+    folderIds: ['folder-1'],
+    tags: ['AI'],
+    contentTypes: ['video'],
+    favoritesOnly: true,
+    hasNotes: false,
+    sort: 'published_desc',
+    pageSize: 100,
+    cursor: 'opaque-cursor',
+  });
+  assert.throws(() => buildExactListRequest({ savedAs: 'saved' }), /savedAs/i);
+});
+
+test('exact listing and batch reads expose mechanical accounting', () => {
+  const listing = buildExactListResponse({
+    totalMatches: 83,
+    returnedCount: 50,
+    queryExhausted: false,
+    dateBasis: 'post_published_at',
+    items: [{ id: 'one' }],
+  });
+  const reads = buildBatchReadResponse({
+    requestedCount: 2,
+    returnedCount: 1,
+    missingCount: 1,
+    items: [{ id: 'one' }],
+    missingIds: ['two'],
+  });
+
+  assert.equal(listing.totalMatches, 83);
+  assert.equal(listing.dateBasis, 'post_published_at');
+  assert.equal(reads.requestedCount, 2);
+  assert.equal(reads.returnedCount, 1);
+  assert.equal(reads.missingCount, 1);
 });

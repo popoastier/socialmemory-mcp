@@ -1,4 +1,4 @@
-# @popoastier/socialmemory-mcp
+# @socialmemory/mcp
 
 Use saved X likes and bookmarks from socialmemory inside Codex and Claude Code.
 
@@ -18,8 +18,8 @@ It lets local agents such as Codex and Claude Code:
 
 Official package identity:
 
-- npm package: `@popoastier/socialmemory-mcp`
-- public repo: `https://github.com/popoastier/socialmemory-mcp`
+- npm package: `@socialmemory/mcp`
+- public repo: `https://github.com/kennyberg/socialmemory-mcp`
 - release path: GitHub workflow in `.github/workflows/publish.yml`
 
 Before releasing, verify:
@@ -31,7 +31,7 @@ npm run check
 npm run pack:dry-run
 ```
 
-The package name must stay `@popoastier/socialmemory-mcp`, and the package repository must stay `https://github.com/popoastier/socialmemory-mcp`. Do not publish if the package name, repository URL, or release guard result is unexpected.
+The package name must stay `@socialmemory/mcp`, and the package repository must stay `https://github.com/kennyberg/socialmemory-mcp`. Do not publish if the package name, repository URL, or release guard result is unexpected.
 
 ## Requirements
 
@@ -51,7 +51,7 @@ The package now includes two binaries:
 Run:
 
 ```bash
-npx -y --package @popoastier/socialmemory-mcp socialmemory login
+npx -y --package @socialmemory/mcp socialmemory login
 ```
 
 This starts a short login session, opens socialmemory in the browser, shows a code, and waits while the user approves the local agent. After approval, the CLI stores the credential locally without printing the token.
@@ -61,14 +61,14 @@ On macOS, the CLI stores the credential in Keychain using the `security` command
 Check the local setup:
 
 ```bash
-npx -y --package @popoastier/socialmemory-mcp socialmemory status
-npx -y --package @popoastier/socialmemory-mcp socialmemory doctor
+npx -y --package @socialmemory/mcp socialmemory status
+npx -y --package @socialmemory/mcp socialmemory doctor
 ```
 
-Remove the locally stored credential:
+Revoke this credential on the socialmemory server and remove the local copy:
 
 ```bash
-npx -y --package @popoastier/socialmemory-mcp socialmemory logout
+npx -y --package @socialmemory/mcp socialmemory logout
 ```
 
 `SOCIALMEMORY_AGENT_TOKEN` is still supported as an advanced fallback. It takes priority over the stored local credential.
@@ -82,15 +82,15 @@ The socialmemory web app generates the full command in:
 Run the generated setup command:
 
 ```bash
-npx -y --package @popoastier/socialmemory-mcp@latest socialmemory setup codex --base-url https://socialmemory.dev
+npx -y --package @socialmemory/mcp@latest socialmemory setup codex --base-url https://socialmemory.dev
 ```
 
-That one command installs socialmemory in Codex, checks supported local Chrome, Chromium, Brave, and Edge profiles for a signed-in X session, asks which profile to use when needed, opens the browser login, saves the approved credential locally, starts a full first sync when the archive is empty or has never synced, and prints the current archive status.
+That one command installs socialmemory in Codex, checks supported local Chrome, Chromium, Brave, and Edge profiles for a signed-in X session, asks which profile to use when needed, opens the browser login, saves the approved credential locally, starts a full first sync when the archive is empty or has never synced, and prints the current archive status. A safely running or paused first sync can leave the library empty for a while without making installation fail. The command calls the import complete only after Sync v2 reports `all_sources_complete`.
 
 If setup finds one usable X account/profile, it saves that local choice for future syncs. If it finds more than one, it asks which browser profile to use and shows each browser, profile name, Google account, and choice id. It only shows the X account when socialmemory can read it safely. In a noninteractive shell, such as CI, setup exits with exact commands you can rerun, for example:
 
 ```bash
-npx -y --package @popoastier/socialmemory-mcp@latest socialmemory setup codex --base-url https://socialmemory.dev --session-id chrome-profile-default
+npx -y --package @socialmemory/mcp@latest socialmemory setup codex --base-url https://socialmemory.dev --session-id chrome-profile-default
 ```
 
 The advanced env-token fallback still works when browser login is unavailable:
@@ -99,7 +99,7 @@ The advanced env-token fallback still works when browser login is unavailable:
 codex mcp add socialmemory \
   --env SOCIALMEMORY_BASE_URL=https://socialmemory.dev \
   --env SOCIALMEMORY_AGENT_TOKEN=YOUR_TOKEN \
-  -- npx -y --package @popoastier/socialmemory-mcp@latest socialmemory-mcp
+  -- npx -y --package @socialmemory/mcp@latest socialmemory-mcp
 ```
 
 Restart Codex after adding the connector, then ask:
@@ -120,7 +120,7 @@ If you have run `socialmemory login`, the command can use the locally stored cre
 claude mcp add --transport stdio \
   --scope user \
   socialmemory \
-  -- npx -y --package @popoastier/socialmemory-mcp@latest socialmemory-mcp
+  -- npx -y --package @socialmemory/mcp@latest socialmemory-mcp
 ```
 
 The advanced env-token fallback still works:
@@ -131,7 +131,7 @@ claude mcp add --transport stdio \
   --env SOCIALMEMORY_AGENT_TOKEN=YOUR_TOKEN \
   --scope user \
   socialmemory \
-  -- npx -y --package @popoastier/socialmemory-mcp socialmemory-mcp
+  -- npx -y --package @socialmemory/mcp socialmemory-mcp
 ```
 
 Restart Claude Code or run `/mcp` after adding the connector.
@@ -156,7 +156,7 @@ Read one generated agent token from stdin and store it locally. The token is not
 
 `socialmemory logout`
 
-Remove the locally stored credential. If `SOCIALMEMORY_AGENT_TOKEN` is still set in the shell, commands will keep using that env token.
+Revoke the active credential on the socialmemory server, then remove its local copy. Use `socialmemory logout --local-only` only when the server cannot be reached and you intentionally accept that the server credential remains active. If `SOCIALMEMORY_AGENT_TOKEN` is active, logout revokes that environment credential but cannot unset the shell variable and does not delete a separate Keychain/file credential hidden behind it. Unset the variable, then run logout again to revoke and remove that stored credential.
 
 `socialmemory status`
 
@@ -164,11 +164,11 @@ Show the current credential source and archive/sync status.
 
 `socialmemory doctor`
 
-Check Node.js, credential storage, credential presence, server access, and whether the selected local browser profile is signed into X.
+Check Node.js, credential storage, credential presence, server capabilities, and whether the selected local browser profile is signed into X. A progressively rolled-out feature is reported honestly without blocking other staging checks. Release validation must use `socialmemory doctor --require-release-capabilities`, which fails if any capability promised by MCP `0.2.0` is unavailable.
 
 `socialmemory setup codex`
 
-Install socialmemory in Codex, choose the local X account/profile to use for sync, run browser login, verify setup with `doctor`, run a full first sync if the archive is empty or has never synced, and print archive status.
+Install socialmemory in Codex, choose the local X account/profile to use for sync, run browser login, verify setup with `doctor`, and start or continue a full first sync. If saved posts are already usable, setup succeeds while clearly reporting that the import is still incomplete. Only a v2 run with every required source finished is called complete.
 
 `socialmemory sync`
 
@@ -192,9 +192,17 @@ Retrieve broad candidate posts from saved X likes and bookmarks. Pass the user's
 
 Search responses contain unverified candidates and transparent retrieval evidence, not a prewritten answer. The calling agent reads the candidates and decides which are direct matches, related material, or irrelevant.
 
+`list_saved_x`
+
+Enumerate exact pages from the saved-X archive by liked/bookmarked state, post-publication date, author, X bookmark folder, tag, content type, favorite state, or note state. Follow `nextCursor` without changing the filters until `queryExhausted` is true before claiming an exhaustive result.
+
+X does not provide the time when the user pressed Like or Bookmark. Date filters use the time the X post itself was published, and every response states that limitation explicitly. Import time, sync time, and database save time are never presented as Like or Bookmark action time.
+
 `sync_x_memory`
 
-Refresh saved X likes and bookmarks from a detected local browser session. The default mode is `recent`. Full sync is available only when explicitly requested.
+Refresh saved X likes, bookmarks, and X bookmark-folder memberships from a detected local browser session. The default mode is `recent`. Full sync is available only when explicitly requested.
+
+One MCP tool call processes a bounded slice so an interrupted agent process cannot lose its place. A large archive may return `in_progress`; call the tool again with the same browser selection to resume the server checkpoint. Only `success` means every required X source reached a verified completion boundary. Rate limits, safety pauses, and partial folder failures are reported explicitly and are never presented as success.
 
 The tool scans supported local browser profiles and syncs one readable X session at a time. If setup saved an account/profile choice, the tool uses that choice. If multiple active X handles are detected and no saved or explicit choice exists, the tool returns a `needs_selection` response with the detected handles; run it again with `xHandle` to choose one. If handles are unavailable but multiple readable browser profiles are found, run it again with the chosen `sessionId`. It does not select inactive accounts inside X's account switcher. To sync a different account inside the same browser profile, switch to that account in X first, then run sync again.
 
@@ -204,7 +212,7 @@ Read one saved post by id.
 
 `read_saved_x_posts`
 
-Batch-read the complete safe stored context for up to 20 candidate posts before judging relevance.
+Batch-read the complete safe stored context for up to 20 candidate posts before judging relevance. The response reports requested, returned, and missing counts so an agent cannot honestly claim to have read more posts than it received.
 
 `add_saved_x_note`
 
@@ -226,7 +234,7 @@ Show archive counts, latest saved item time, latest sync time, and latest sync s
 
 The sync runs on the user's own machine. It reads the local browser session so it can see the user's own X likes and bookmarks, then uploads normalized saved-post data to the user's private socialmemory cloud archive.
 
-Sync records include safe source metadata such as browser label, profile label, profile hash, active X handle, and X user id. Raw cookies and local browser paths are not uploaded.
+The selected browser profile and X account stay local. Socialmemory uploads normalized saved-post data and non-sensitive run/version counters, but it does not attach the originating browser profile, X handle, X user id, or local run metadata to each saved post. Raw cookies and local browser paths are never uploaded.
 
 The MCP connector does not print the private token in tool responses or logs.
 

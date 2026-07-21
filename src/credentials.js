@@ -27,11 +27,17 @@ function escapeRegExp(value) {
 export function normalizeBaseUrl(value = DEFAULT_BASE_URL) {
   const raw = clean(value) || DEFAULT_BASE_URL;
   const withProtocol = /^[a-z][a-z0-9+.-]*:\/\//i.test(raw) ? raw : `https://${raw}`;
+  let parsed;
   try {
-    return new URL(withProtocol).toString().replace(/\/+$/, '');
+    parsed = new URL(withProtocol);
   } catch {
-    return DEFAULT_BASE_URL;
+    throw new Error('Choose a valid socialmemory server URL.');
   }
+  const loopback = ['localhost', '127.0.0.1', '[::1]', '::1'].includes(parsed.hostname.toLowerCase());
+  if (parsed.protocol !== 'https:' && !(parsed.protocol === 'http:' && loopback)) {
+    throw new Error('Socialmemory server URLs must use HTTPS. Plain HTTP is allowed only for local development.');
+  }
+  return parsed.toString().replace(/\/+$/, '');
 }
 
 export function getCredentialFilePath(homedir = os.homedir()) {

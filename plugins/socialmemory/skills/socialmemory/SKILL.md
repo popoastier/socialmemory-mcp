@@ -15,6 +15,27 @@ Use socialmemory when the user asks about X posts they liked, bookmarked, saved,
 - Never ask the user to paste a token into chat. Manual-token setup is an advanced fallback only.
 - Do not add arbitrary new saved items as a core action. Prefer search, sync, read, notes, tags, result-set links, and status checks.
 - Do not delete saved items.
+- X does not provide the exact time when someone pressed Like or Bookmark. Never invent, infer, or imply that timestamp.
+- `savedAt`, import time, sync time, and database insert/update time are not Like or Bookmark action time.
+
+## Retrieval Routing
+
+- Use `list_saved_x` for exact or exhaustive requests: all posts, a publication-date range, liked/bookmarked source filters, folders, authors, tags, content types, favorites, or notes.
+- Use `search_saved_x` for conceptual recall, fuzzy memory, topics, recommendations, and wording that may differ from the saved post.
+- Never use relevance-search candidates as proof of an archive-wide total or as a substitute for an exact listing.
+- If the user asks for posts liked or bookmarked during a time window, explain that socialmemory cannot know the action time. Offer the exact set of saved posts that were **published** during that window instead.
+
+## Exact Listing Workflow
+
+1. State the date basis before retrieval: the window uses each X post's publication time, not when the user pressed Like or Bookmark.
+2. Call `list_saved_x` with deterministic filters. For both likes and bookmarks, use `savedAs: "either"`.
+3. Keep every filter unchanged and follow `nextCursor` until `queryExhausted` is `true`.
+4. Track `totalMatches` and the number of unique ids enumerated. `queryExhausted` proves only that this result set ended; separately report `archiveCoverage.complete` and `publicationTimeCoverage.complete`.
+5. Use `read_saved_x_posts` in batches to read every post you intend to claim you analyzed. Track `enumeratedCount` and `readCount` separately.
+6. Say “I enumerated N and read N” only when both are true. If you stop early, say exactly how many posts you enumerated and read; never claim full coverage.
+7. For requests such as “analyze all posts from the past three days,” enumerate every exact match first, read every match, and only then judge relevance or actionability.
+8. Do not switch to browser automation or live X to hide an archive limitation unless the user explicitly changes the requested data source.
+9. A result-set link may contain the final curated subset, but it is not evidence that the complete source set was enumerated or read.
 
 ## Search Workflow
 
@@ -39,6 +60,9 @@ Use socialmemory when the user asks about X posts they liked, bookmarked, saved,
 - Outside initial setup or an empty archive, full sync is only for explicit user requests or troubleshooting.
 - If sync needs the local X browser session, explain that the user must be signed into X in the local browser.
 - If `sync_x_memory` returns `needs_selection`, tell the user which active X handles or browser profiles were detected. Run sync again with the chosen `xHandle` when handles are available, or the chosen `sessionId` when only browser profiles are available.
+- A sync tool call intentionally processes only a bounded slice. If it returns `in_progress`, keep calling `sync_x_memory` with the same selection until it reaches a terminal state when the user asked you to complete the sync.
+- Never describe `in_progress`, `paused_*`, `needs_x_sign_in`, or `partial` as complete. Report the real counters and the exact next action from the tool response.
+- If X rate-limits the run, stop until `retryAfter`; do not hammer X or start a new run.
 - Do not claim socialmemory can choose inactive accounts from X's account switcher. It syncs the active X handle detected in each readable browser profile.
 
 ## Notes And Tags

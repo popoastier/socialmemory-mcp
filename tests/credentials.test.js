@@ -7,6 +7,7 @@ import {
   createCredentialStorage,
   getCredentialFilePath,
   loadCredential,
+  normalizeBaseUrl,
   resetRedactionSecretsForTests,
   sanitizeForOutput,
   saveStoredCredential,
@@ -61,6 +62,20 @@ test('missing login returns a clear credential error', async () => {
       assert.match(error.message, /Socialmemory is not logged in/);
       return true;
     }
+  );
+});
+
+test('credential server URLs require HTTPS except for local development', () => {
+  assert.equal(normalizeBaseUrl('socialmemory.dev'), 'https://socialmemory.dev');
+  assert.equal(normalizeBaseUrl('http://localhost:3000/'), 'http://localhost:3000');
+  assert.equal(normalizeBaseUrl('http://127.0.0.1:3000'), 'http://127.0.0.1:3000');
+  assert.throws(
+    () => normalizeBaseUrl('http://socialmemory.example'),
+    /HTTPS/,
+  );
+  assert.throws(
+    () => normalizeBaseUrl('file:///tmp/fake-server'),
+    /HTTPS/,
   );
 });
 

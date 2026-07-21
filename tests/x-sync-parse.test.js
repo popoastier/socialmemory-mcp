@@ -8,6 +8,7 @@ import {
   mergeTotals,
   parseLegacyTweet,
   probeXSession,
+  selectXSyncSession,
   syncXMemory,
 } from '../src/x-sync.js';
 
@@ -672,9 +673,10 @@ test('syncXMemory auto-selects one session when all readable profiles use the sa
       });
 
       assert.equal(result.status, 'skipped');
-      assert.equal(result.syncSource.xHandle, 'pum');
-      assert.equal(result.syncSource.sessionId, 'chrome-default');
-      assert.equal(calls.some((call) => call.url.endsWith('/api/agent/sync/start')), true);
+      const startCall = calls.find((call) => call.url.endsWith('/api/agent/sync/v2'));
+      assert.equal(startCall.body.action, 'start');
+      assert.deepEqual(startCall.body.metadata, { releaseChannel: 'mcp' });
+      assert.equal('syncSource' in startCall.body, false);
     });
   } finally {
     globalThis.fetch = originalFetch;
@@ -728,9 +730,17 @@ test('syncXMemory selects the requested active X handle when multiple handles ar
       });
 
       assert.equal(result.status, 'skipped');
-      assert.equal(result.syncSource.xHandle, 'tv');
-      assert.equal(result.syncSource.browser, 'Brave');
-      assert.equal(calls.find((call) => call.url.endsWith('/api/agent/sync/start')).body.syncSource.xHandle, 'tv');
+      const selected = selectXSyncSession({
+        sessions: [
+          makeLocalSession({ xHandle: 'pum' }),
+          makeLocalSession({ xHandle: 'tv', browser: 'Brave' }),
+        ],
+        xHandle: 'tv',
+      });
+      assert.equal(selected.session.xHandle, 'tv');
+      const startCall = calls.find((call) => call.url.endsWith('/api/agent/sync/v2'));
+      assert.equal(startCall.body.action, 'start');
+      assert.equal(JSON.stringify(startCall.body).includes('tv'), false);
     });
   } finally {
     globalThis.fetch = originalFetch;
@@ -787,9 +797,17 @@ test('syncXMemory uses the saved X account/profile preference when multiple hand
       });
 
       assert.equal(result.status, 'skipped');
-      assert.equal(result.syncSource.xHandle, 'tv');
-      assert.equal(result.syncSource.browser, 'Brave');
-      assert.equal(calls.find((call) => call.url.endsWith('/api/agent/sync/start')).body.syncSource.sessionId, 'brave-default');
+      const selected = selectXSyncSession({
+        sessions: [
+          makeLocalSession({ sessionId: 'chrome-default', xHandle: 'pum' }),
+          makeLocalSession({ sessionId: 'brave-default', xHandle: 'tv', browser: 'Brave' }),
+        ],
+        preference: { sessionId: 'brave-default', xHandle: 'tv' },
+      });
+      assert.equal(selected.session.sessionId, 'brave-default');
+      const startCall = calls.find((call) => call.url.endsWith('/api/agent/sync/v2'));
+      assert.equal(startCall.body.action, 'start');
+      assert.equal(JSON.stringify(startCall.body).includes('brave-default'), false);
     });
   } finally {
     globalThis.fetch = originalFetch;
@@ -848,34 +866,13 @@ test('syncXMemory returns server cooldown skips after local X session preflight 
         headers: { 'content-type': 'application/json' },
       });
     }
-    if (String(url).endsWith('/api/agent/sync/status')) {
-      return new Response(JSON.stringify({
-        archive: {
-          totalSavedItems: 100,
-          xSavedItems: 100,
-          semanticIndex: {
-            indexableItems: 100,
-            readyItems: 40,
-            isIncomplete: true,
-          },
-        },
-        semanticIndex: {
-          indexableItems: 100,
-          readyItems: 40,
-          isIncomplete: true,
-        },
-      }), {
-        status: 200,
-        headers: { 'content-type': 'application/json' },
-      });
-    }
     return new Response(JSON.stringify({
       skipped: true,
       reason: 'cooldown',
       cooldownUntil: '2026-06-16T00:15:00.000Z',
-      latestRun: {
+      run: {
         id: 'run-1',
-        status: 'success',
+        state: 'success',
       },
     }), {
       status: 200,
@@ -900,76 +897,40 @@ test('syncXMemory returns server cooldown skips after local X session preflight 
         }),
       });
 
-      assert.deepEqual(result, {
-        status: 'skipped',
-        reason: 'cooldown',
-        cooldownUntil: '2026-06-16T00:15:00.000Z',
-        latestRun: {
-          id: 'run-1',
-          status: 'success',
-        },
-        syncSource: {
-          browser: 'Chrome',
-          browserKey: '',
-          profileName: '',
-          profileDisplayName: '',
-          profileEmail: '',
-          profileGaiaName: '',
-          profileLabel: 'Chrome',
-          profileKey: '',
-          sessionId: '',
-          xHandle: 'janedoe',
-          xUserId: '12345',
-        },
-        archive: {
-          totalSavedItems: 100,
-          xSavedItems: 100,
-          semanticIndex: {
-            indexableItems: 100,
-            readyItems: 40,
-            isIncomplete: true,
-          },
-        },
-        semanticIndex: {
-          indexableItems: 100,
-          readyItems: 40,
-          isIncomplete: true,
-        },
-      });
+      assert.equal(result.status, 'skipped');
+      assert.equal(result.reason, 'cooldown');
+      assert.equal(result.cooldownUntil, '2026-06-16T00:15:00.000Z');
+      assert.equal(result.run.id, 'run-1');
+      assert.equal(result.continuationRequired, false);
       const serverCalls = calls.filter((call) => String(call.url).startsWith('https://socialmemory.dev'));
-      assert.equal(serverCalls.length, 2);
-      assert.equal(serverCalls[0].url, 'https://socialmemory.dev/api/agent/sync/start');
+      assert.equal(serverCalls.length, 1);
+      assert.equal(serverCalls[0].url, 'https://socialmemory.dev/api/agent/sync/v2');
       assert.equal(serverCalls[0].options.headers.Authorization, `Bearer ${token}`);
       assert.deepEqual(serverCalls[0].body, {
+        protocolVersion: 2,
+        clientVersion: '0.2.0',
+        action: 'start',
         mode: 'full',
         force: true,
-        client: 'socialmemory-mcp',
-        syncSource: {
-          browser: 'Chrome',
-          browserKey: '',
-          profileName: '',
-          profileDisplayName: '',
-          profileEmail: '',
-          profileGaiaName: '',
-          profileLabel: 'Chrome',
-          profileKey: '',
-          sessionId: '',
-          xHandle: 'janedoe',
-          xUserId: '12345',
-        },
+        metadata: { releaseChannel: 'mcp' },
       });
-      assert.equal(serverCalls[1].url, 'https://socialmemory.dev/api/agent/sync/status');
-      assert.equal(serverCalls[1].options.headers.Authorization, `Bearer ${token}`);
     });
   } finally {
     globalThis.fetch = originalFetch;
   }
 });
 
-test('syncXMemory can complete a mocked bookmark and like sync run', async () => {
+test('syncXMemory completes posts and folder definitions through one shared bounded v2 runtime', async () => {
   const originalFetch = globalThis.fetch;
   const token = 'xsa_sync_success_token';
   const calls = [];
+  const runId = '90000000-0000-4000-8000-000000000001';
+  const work = [
+    { available: true, source: 'x_bookmarks', scopeId: '', cursor: '', page: 1, cursorRestartCount: 0 },
+    { available: true, source: 'x_likes', scopeId: '', cursor: '', page: 1, cursorRestartCount: 0 },
+    { available: true, source: 'x_folder_list', scopeId: '', cursor: '', page: 1, cursorRestartCount: 0 },
+  ];
+  let savedState = {};
 
   globalThis.fetch = async (url, options = {}) => {
     const textUrl = String(url);
@@ -981,11 +942,36 @@ test('syncXMemory can complete a mocked bookmark and like sync run', async () =>
       hasCookieHeader: Boolean(options.headers?.cookie),
     });
 
-    if (textUrl.endsWith('/api/agent/sync/start')) {
-      return new Response(JSON.stringify({
-        skipped: false,
-        run: { id: 'run-success', status: 'running' },
-      }), { status: 200, headers: { 'content-type': 'application/json' } });
+    if (textUrl.endsWith('/api/agent/sync/v2')) {
+      const body = JSON.parse(options.body);
+      let payload;
+      if (body.action === 'start') {
+        payload = { started: true, resumed: false, skipped: false, run: { id: runId, state: 'running' } };
+      } else if (body.action === 'next') {
+        payload = work.shift() || { available: false, readyToFinish: true, runState: 'running' };
+      } else if (body.action === 'commit_page') {
+        payload = { page: { run: { id: runId, state: 'running' } } };
+      } else if (body.action === 'finish') {
+        payload = {
+          id: runId,
+          state: 'success',
+          pagesFetched: 3,
+          rawItemsSeen: 2,
+          newUniqueItems: 2,
+          totalSavedItems: 2,
+          sources: [
+            { source: 'x_bookmarks', state: 'complete' },
+            { source: 'x_likes', state: 'complete' },
+            { source: 'x_folder_list', state: 'complete' },
+          ],
+        };
+      } else {
+        payload = { error: `unexpected v2 action ${body.action}` };
+      }
+      return new Response(JSON.stringify(payload), {
+        status: payload.error ? 500 : 200,
+        headers: { 'content-type': 'application/json' },
+      });
     }
     if (textUrl.includes('/Bookmarks')) {
       return new Response(JSON.stringify(makeTimelinePayload('111')), {
@@ -1005,29 +991,15 @@ test('syncXMemory can complete a mocked bookmark and like sync run', async () =>
         headers: { 'content-type': 'application/json' },
       });
     }
-    if (textUrl.endsWith('/api/agent/sync/items')) {
+    if (textUrl.includes('/BookmarkFoldersSlice')) {
       return new Response(JSON.stringify({
-        report: {
-          jsonObjectsFound: options.body ? JSON.parse(options.body).items.length : 0,
-          importedNew: options.body ? JSON.parse(options.body).items.length : 0,
-          updatedExisting: 0,
-          duplicatesSkipped: 0,
-          invalidSkipped: 0,
-          totalSavedItems: 2,
-          bookmarkSavedItems: 1,
-          likeSavedItems: 1,
+        data: {
+          viewer: {
+            user_results: {
+              result: { bookmark_collections_slice: { items: [] } },
+            },
+          },
         },
-      }), { status: 200, headers: { 'content-type': 'application/json' } });
-    }
-    if (textUrl.endsWith('/api/agent/sync/finish')) {
-      return new Response(JSON.stringify({
-        run: { id: 'run-success', status: 'success' },
-      }), { status: 200, headers: { 'content-type': 'application/json' } });
-    }
-    if (textUrl.endsWith('/api/agent/sync/status')) {
-      return new Response(JSON.stringify({
-        archive: { totalSavedItems: 2 },
-        semanticIndex: { indexableItems: 2, readyItems: 2 },
       }), { status: 200, headers: { 'content-type': 'application/json' } });
     }
     return new Response(JSON.stringify({ error: 'unexpected request' }), {
@@ -1050,25 +1022,27 @@ test('syncXMemory can complete a mocked bookmark and like sync run', async () =>
           csrfToken: 'csrf123',
           userId: '12345',
         }),
+        loadSyncStateFn: async () => savedState,
+        saveSyncStateFn: async (state) => {
+          savedState = { ...state };
+          return savedState;
+        },
+        maxPages: 10,
+        delayFn: async () => {},
       });
 
       assert.equal(result.status, 'success');
-      assert.equal(result.bookmarksFetched, 1);
-      assert.equal(result.likesFetched, 1);
-      assert.equal(result.importedNew, 2);
-      assert.equal(result.run.status, 'success');
-      assert.equal(result.syncSource.xHandle, 'janedoe');
-      assert.equal(calls.find((call) => call.url.endsWith('/api/agent/sync/start')).body.syncSource.xHandle, 'janedoe');
-      assert.equal(calls.filter((call) => call.url.endsWith('/api/agent/sync/items')).length, 2);
+      assert.equal(result.postsChecked, 2);
+      assert.equal(result.newUniquePosts, 2);
+      assert.equal(result.terminal, true);
+      assert.equal(savedState.active, false);
+      const serverCalls = calls.filter((call) => call.url.endsWith('/api/agent/sync/v2'));
       assert.deepEqual(
-        calls.filter((call) => call.url.endsWith('/api/agent/sync/items')).map((call) => call.body.source),
-        ['x_bookmarks', 'x_likes'],
+        serverCalls.filter((call) => call.body.action === 'commit_page').map((call) => call.body.source),
+        ['x_bookmarks', 'x_likes', 'x_folder_list'],
       );
-      assert.equal(
-        calls.find((call) => call.url.endsWith('/api/agent/sync/items')).body.items[0].sourcePayload.socialmemorySyncSource.xHandle,
-        'janedoe',
-      );
-      assert.equal(calls.find((call) => call.url.endsWith('/api/agent/sync/finish')).body.status, 'success');
+      assert.equal(JSON.stringify(serverCalls).includes('socialmemorySyncSource'), false);
+      assert.equal(JSON.stringify(serverCalls).includes('cookieHeader'), false);
       assert.equal(calls.filter((call) => call.url.startsWith('https://socialmemory.dev')).every((call) => call.authorization === `Bearer ${token}`), true);
       assert.equal(calls.filter((call) => call.url.startsWith('https://socialmemory.dev')).some((call) => call.hasCookieHeader), false);
       assert.equal(calls.filter((call) => call.url.startsWith('https://x.com')).every((call) => call.hasCookieHeader), true);
@@ -1078,50 +1052,63 @@ test('syncXMemory can complete a mocked bookmark and like sync run', async () =>
   }
 });
 
-test('syncXMemory marks the server run as error when X returns no saved entries', async () => {
+test('syncXMemory reports a malformed folder response as partial instead of false success', async () => {
   const originalFetch = globalThis.fetch;
-  const finishBodies = [];
+  const runId = '90000000-0000-4000-8000-000000000002';
+  const work = [
+    { available: true, source: 'x_folder_list', scopeId: '', cursor: '', page: 1, cursorRestartCount: 0 },
+  ];
+  const serverBodies = [];
+  let savedState = {};
+  let folderSourceBlocked = false;
 
   globalThis.fetch = async (url, options = {}) => {
     const textUrl = String(url);
-    if (textUrl.endsWith('/api/agent/sync/start')) {
-      return new Response(JSON.stringify({
-        skipped: false,
-        run: { id: 'run-error', status: 'running' },
-      }), { status: 200, headers: { 'content-type': 'application/json' } });
-    }
-    if (textUrl.includes('/Bookmarks')) {
-      return new Response(JSON.stringify(makeTimelinePayload('')), {
-        status: 200,
-        headers: { 'content-type': 'application/json' },
-      });
-    }
     if (textUrl.includes('/account/settings.json')) {
       return new Response(JSON.stringify({ screen_name: 'janedoe' }), {
         status: 200,
         headers: { 'content-type': 'application/json' },
       });
     }
-    if (textUrl.includes('/Likes')) {
-      return new Response(JSON.stringify(makeTimelinePayload('', 'user')), {
+    if (textUrl.includes('/BookmarkFoldersSlice')) {
+      return new Response(JSON.stringify({ data: { viewer: {} } }), {
         status: 200,
         headers: { 'content-type': 'application/json' },
       });
     }
-    if (textUrl.includes('/favorites/list.json')) {
-      return new Response(JSON.stringify([]), {
-        status: 200,
-        headers: { 'content-type': 'application/json' },
-      });
+    if (textUrl.endsWith('/api/agent/sync/v2')) {
+      const body = JSON.parse(options.body);
+      serverBodies.push(body);
+      if (body.action === 'start') {
+        return new Response(JSON.stringify({
+          started: true,
+          resumed: false,
+          skipped: false,
+          run: { id: runId, state: 'running' },
+        }), { status: 200, headers: { 'content-type': 'application/json' } });
+      }
+      if (body.action === 'next') {
+        const nextWork = work.shift() || (folderSourceBlocked
+          ? { available: false, blocked: true, resumable: true, runState: 'running' }
+          : { available: false, readyToFinish: true });
+        return new Response(JSON.stringify(nextWork), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        });
+      }
+      if (body.action === 'block_source') {
+        folderSourceBlocked = true;
+        return new Response(JSON.stringify({
+          id: runId,
+          state: 'running',
+          resumable: true,
+          rawItemsSeen: 0,
+          sources: [{ source: 'x_folder_list', state: 'blocked_resumable' }],
+        }), { status: 200, headers: { 'content-type': 'application/json' } });
+      }
     }
-    if (textUrl.endsWith('/api/agent/sync/finish')) {
-      finishBodies.push(JSON.parse(options.body));
-      return new Response(JSON.stringify({
-        run: { id: 'run-error', status: 'error' },
-      }), { status: 200, headers: { 'content-type': 'application/json' } });
-    }
-    return new Response(JSON.stringify({}), {
-      status: 200,
+    return new Response(JSON.stringify({ error: 'unexpected request' }), {
+      status: 500,
       headers: { 'content-type': 'application/json' },
     });
   };
@@ -1131,25 +1118,30 @@ test('syncXMemory marks the server run as error when X returns no saved entries'
       SOCIALMEMORY_AGENT_TOKEN: 'xsa_sync_error_token',
       SOCIALMEMORY_BASE_URL: 'https://socialmemory.dev',
     }, async () => {
-      await assert.rejects(
-        () => syncXMemory({
-          mode: 'recent',
-          browser: 'chrome',
-          readSession: async () => ({
-            browser: 'Chrome',
-            cookieHeader: 'auth_token=auth123; ct0=csrf123',
-            csrfToken: 'csrf123',
-            userId: '12345',
-          }),
+      const result = await syncXMemory({
+        mode: 'recent',
+        browser: 'chrome',
+        readSession: async () => ({
+          browser: 'Chrome',
+          cookieHeader: 'auth_token=auth123; ct0=csrf123',
+          csrfToken: 'csrf123',
+          userId: '12345',
         }),
-        /zero saved entries/,
-      );
+        loadSyncStateFn: async () => savedState,
+        saveSyncStateFn: async (state) => {
+          savedState = { ...state };
+          return savedState;
+        },
+        delayFn: async () => {},
+      });
 
-      assert.equal(finishBodies.length, 1);
-      assert.equal(finishBodies[0].status, 'error');
-      assert.match(finishBodies[0].error, /zero saved entries/);
-      assert.equal(finishBodies[0].metadata.bookmarksFetched, 0);
-      assert.equal(finishBodies[0].metadata.likesFetched, 0);
+      assert.equal(result.status, 'partial');
+      assert.equal(result.terminal, false);
+      assert.equal(result.continuationRequired, true);
+      assert.equal(savedState.active, true);
+      assert.equal(serverBodies.some((body) => body.action === 'block_source'), true);
+      assert.equal(serverBodies.some((body) => body.action === 'fail'), false);
+      assert.equal(serverBodies.some((body) => body.action === 'finish'), false);
     });
   } finally {
     globalThis.fetch = originalFetch;
