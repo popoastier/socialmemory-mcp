@@ -576,8 +576,18 @@ export async function runDoctorChecks(flags = {}, {
         detail: capabilities.agentExactList === true
           ? 'Available'
           : flags.requireReleaseCapabilities
-            ? 'Not available; MCP 0.2.0 must not be released to this server'
+            ? 'Not available; this MCP candidate must not be released to this server'
             : 'Not available in this rollout; other staging validations can continue',
+      });
+      checks.push({
+        name: 'Agent Manual Add',
+        ok: capabilities.agentManualAdd === true,
+        blocking: Boolean(flags.requireReleaseCapabilities),
+        detail: capabilities.agentManualAdd === true
+          ? `Available for MCP ${statusPayload?.capabilityMinimumVersions?.agentManualAdd || '0.3.0'}`
+          : flags.requireReleaseCapabilities
+            ? 'Not available; this MCP candidate must not be released to this server'
+            : 'Not available in this rollout; existing Agent Access features can continue',
       });
     } catch (error) {
       checks.push({ name: 'Server access', ok: false, detail: sanitizeText(error?.message || 'request failed') });

@@ -38,6 +38,17 @@ test('MCP search exposes candidates for agent judgment instead of a generated an
   assert.doesNotMatch(source, /answerInstructions/);
 });
 
+test('MCP exposes only the narrow URL-authoritative Agent Manual Add tool', async () => {
+  const source = await fs.readFile(new URL('../src/index.js', import.meta.url), 'utf8');
+
+  assert.match(source, /name: 'save_x_to_socialmemory'/);
+  assert.match(source, /only when the user explicitly asks/);
+  assert.match(source, /Socialmemory retrieves authoritative X content itself/);
+  assert.match(source, /required: \['url'\]/);
+  assert.match(source, /additionalProperties: false/);
+  assert.doesNotMatch(source, /agent_upsert_saved_item/);
+});
+
 test('every packaged plugin manifest matches the MCP release version', async () => {
   const packageJson = await readJson('../package.json');
   const codex = await readJson('../plugins/socialmemory/.codex-plugin/plugin.json');
@@ -89,6 +100,7 @@ test('npm package includes the Codex plugin, skill, marketplace, and logo files'
   [
     'src/cli.js',
     'src/index.js',
+    'src/manual-add.js',
     '.agents/plugins/marketplace.json',
     'plugins/socialmemory/.codex-plugin/plugin.json',
     'plugins/socialmemory/.claude-plugin/plugin.json',

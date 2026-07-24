@@ -29,6 +29,7 @@ const OPERATIONAL_PAYLOAD_KEYS = new Set([
   'xsearchExtension',
 ]);
 const ATTACHED_CONTEXT_KEYS = ['quotePost', 'quotedPost', 'xArticle', 'article', 'card', 'attachedContext'];
+const PLAYABLE_MEDIA_EXTENSION = /\.(?:gif|m3u8|m4v|mov|mp4|webm)$/iu;
 
 function clean(value) {
   return String(value || '').trim();
@@ -36,6 +37,40 @@ function clean(value) {
 
 function isPlainObject(value) {
   return Boolean(value && typeof value === 'object' && !Array.isArray(value));
+}
+
+function isPlayableMediaUrl(value) {
+  if (typeof value !== 'string') return false;
+  try {
+    const parsed = new URL(value);
+    return ['http:', 'https:'].includes(parsed.protocol)
+      && (
+        parsed.hostname.toLowerCase() === 'video.twimg.com'
+        || PLAYABLE_MEDIA_EXTENSION.test(parsed.pathname)
+      );
+  } catch {
+    return false;
+  }
+}
+
+function sanitizePayloadValue(value, depth = 0) {
+  if (depth > 8 || value === null || value === undefined) return undefined;
+  if (typeof value === 'string') return isPlayableMediaUrl(value) ? undefined : value;
+  if (Array.isArray(value)) {
+    return value
+      .map((entry) => sanitizePayloadValue(entry, depth + 1))
+      .filter((entry) => entry !== undefined);
+  }
+  if (!isPlainObject(value)) return value;
+  return Object.fromEntries(
+    Object.entries(value).flatMap(([key, entry]) => {
+      const sanitized = sanitizePayloadValue(entry, depth + 1);
+      if (sanitized === undefined) return [];
+      if (Array.isArray(sanitized) && sanitized.length === 0) return [];
+      if (isPlainObject(sanitized) && Object.keys(sanitized).length === 0) return [];
+      return [[key, sanitized]];
+    }),
+  );
 }
 
 function stableValueKey(value) {
@@ -99,7 +134,11 @@ export function mergeSavedAs(existingType, incomingType) {
 export function sanitizeSyncSourcePayload(payload = {}) {
   if (!isPlainObject(payload)) return {};
   return Object.fromEntries(
-    Object.entries(payload).filter(([key]) => !OPERATIONAL_PAYLOAD_KEYS.has(key)),
+    Object.entries(payload).flatMap(([key, value]) => {
+      if (OPERATIONAL_PAYLOAD_KEYS.has(key)) return [];
+      const sanitized = sanitizePayloadValue(value);
+      return sanitized === undefined ? [] : [[key, sanitized]];
+    }),
   );
 }
 

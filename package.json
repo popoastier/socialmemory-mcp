@@ -1,6 +1,6 @@
 {
   "name": "@socialmemory/mcp",
-  "version": "0.2.1",
+  "version": "0.3.0",
   "description": "Use saved X likes and bookmarks from socialmemory inside Codex and Claude Code.",
   "type": "module",
   "license": "UNLICENSED",
@@ -31,7 +31,7 @@
     "README.md"
   ],
   "scripts": {
-    "check": "node --check src/index.js && node --check src/cli.js && node --check src/api.js && node --check src/credentials.js && node --check src/local-cookies.js && node --check src/retrieval.js && node --check src/validation.js && node --check src/x-sync.js && node --check src/x-archive-core/index.js && node --check scripts/check-release-capabilities.mjs",
+    "check": "node --check src/index.js && node --check src/cli.js && node --check src/api.js && node --check src/credentials.js && node --check src/local-cookies.js && node --check src/manual-add.js && node --check src/retrieval.js && node --check src/validation.js && node --check src/x-sync.js && node --check src/x-archive-core/index.js && node --check scripts/check-release-capabilities.mjs",
     "test": "node --test tests/*.test.js",
     "release:guard": "node scripts/release-guard.mjs",
     "release:capabilities": "node scripts/check-release-capabilities.mjs",

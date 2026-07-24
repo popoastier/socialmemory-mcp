@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const REQUIRED_RELEASE_CAPABILITIES = ['syncProtocolV2', 'agentExactList'];
+const REQUIRED_RELEASE_CAPABILITIES = ['syncProtocolV2', 'agentExactList', 'agentManualAdd'];
 const packageJson = JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
 
 function compareVersions(left, right) {
@@ -49,6 +49,10 @@ export async function checkReleaseCapabilities({
   const minimumMcpVersion = String(payload?.minimumMcpVersion || '');
   if (compareVersions(packageVersion, minimumMcpVersion) < 0) {
     throw new Error(`Production requires MCP ${minimumMcpVersion}, but the candidate is ${packageVersion}; npm publication is blocked.`);
+  }
+  const manualAddMinimum = String(payload?.capabilityMinimumVersions?.agentManualAdd || '');
+  if (compareVersions(packageVersion, manualAddMinimum) < 0) {
+    throw new Error(`Agent Manual Add requires MCP ${manualAddMinimum}, but the candidate is ${packageVersion}; npm publication is blocked.`);
   }
 
   return { ok: true, capabilities };

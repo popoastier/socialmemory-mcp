@@ -19,9 +19,10 @@ import {
   buildExactListResponse,
   buildSearchRequest,
 } from './retrieval.js';
+import { runAgentManualAdd } from './manual-add.js';
 import { syncXMemory } from './x-sync.js';
 
-const SERVER_VERSION = '0.2.1';
+const SERVER_VERSION = '0.3.0';
 
 const server = new Server(
   {
@@ -158,6 +159,26 @@ const tools = [
     },
   },
   {
+    name: 'save_x_to_socialmemory',
+    description: 'Save one supported X post or X Article only when the user explicitly asks you to save that specific link. Send only the X URL plus optional user-authored note and tags. Socialmemory retrieves authoritative X content itself; never invent or submit post text, author, media, or other X metadata.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        url: { type: 'string', description: 'One supported x.com or twitter.com post or X Article URL.' },
+        note: { type: 'string', description: 'Optional note authored or dictated by the user.' },
+        tags: {
+          type: 'array',
+          items: { type: 'string' },
+          maxItems: 50,
+          description: 'Optional tags requested by the user.',
+        },
+        idempotencyKey: { type: 'string', description: 'Optional opaque retry key. Reuse it only when retrying the same save request.' },
+      },
+      required: ['url'],
+      additionalProperties: false,
+    },
+  },
+  {
     name: 'create_socialmemory_result_set',
     description: 'Create a web link that opens exactly the selected saved X posts in socialmemory.',
     inputSchema: {
@@ -287,14 +308,18 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
     if (name === 'read_saved_x_posts') return await handleReadPosts(args);
     if (name === 'add_saved_x_note') return await handleAddNote(args);
     if (name === 'merge_saved_x_tags') return await handleMergeTags(args);
+    if (name === 'save_x_to_socialmemory') return await runAgentManualAdd({ args });
     if (name === 'create_socialmemory_result_set') return await handleResultSet(args);
     if (name === 'get_socialmemory_status') return await handleStatus();
     throw new Error(`Unknown socialmemory tool: ${name}`);
   } catch (error) {
-    return textResult({
-      error: error?.message || 'Socialmemory tool failed.',
-      status: error?.status || null,
-    });
+    return {
+      ...textResult({
+        error: error?.message || 'Socialmemory tool failed.',
+        status: error?.status || null,
+      }),
+      isError: true,
+    };
   }
 });
 

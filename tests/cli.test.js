@@ -32,7 +32,11 @@ async function doctorRequest() {
     capabilities: {
       syncProtocolV2: true,
       agentExactList: true,
+      agentManualAdd: true,
       minimumMcpVersion: '0.2.0',
+    },
+    capabilityMinimumVersions: {
+      agentManualAdd: '0.3.0',
     },
   };
 }
@@ -188,7 +192,7 @@ test('doctor passes for valid credential, server access, and X browser session',
   assert.equal(checks.find((check) => check.name === 'X browser session').ok, true);
 });
 
-test('doctor blocks setup when required 0.2 capabilities are disabled', async () => {
+test('doctor blocks setup when the required sync protocol is disabled', async () => {
   const checks = await runDoctorChecks({}, {
     storage: makeStorage(),
     loadCredentialFn: async () => credential,
@@ -197,6 +201,7 @@ test('doctor blocks setup when required 0.2 capabilities are disabled', async ()
       capabilities: {
         syncProtocolV2: false,
         agentExactList: true,
+        agentManualAdd: true,
         minimumMcpVersion: '0.2.0',
       },
     }),
@@ -224,6 +229,7 @@ test('doctor reports unavailable Exact List without blocking normal staging vali
       capabilities: {
         syncProtocolV2: true,
         agentExactList: false,
+        agentManualAdd: true,
         minimumMcpVersion: '0.2.0',
       },
     }),
@@ -252,6 +258,7 @@ test('release-capability doctor blocks publication when Exact List is unavailabl
       capabilities: {
         syncProtocolV2: true,
         agentExactList: false,
+        agentManualAdd: true,
         minimumMcpVersion: '0.2.0',
       },
     }),
@@ -267,6 +274,37 @@ test('release-capability doctor blocks publication when Exact List is unavailabl
   const exactList = checks.find((check) => check.name === 'Exact archive listing');
   assert.equal(exactList.ok, false);
   assert.equal(exactList.blocking, true);
+  assert.equal(buildDoctorResult(checks).ok, false);
+});
+
+test('release-capability doctor blocks publication when Agent Manual Add is unavailable', async () => {
+  const checks = await runDoctorChecks({ requireReleaseCapabilities: true }, {
+    storage: makeStorage(),
+    loadCredentialFn: async () => credential,
+    requestFn: async () => ({
+      archive: {},
+      capabilities: {
+        syncProtocolV2: true,
+        agentExactList: true,
+        agentManualAdd: false,
+        minimumMcpVersion: '0.2.0',
+      },
+      capabilityMinimumVersions: {
+        agentManualAdd: '0.3.0',
+      },
+    }),
+    loadXSessionPreferenceFn: async () => null,
+    discoverXSyncSessionsFn: async () => [{
+      browser: 'Chrome',
+      profileLabel: 'Chrome / Default',
+      xHandle: 'pum',
+    }],
+    nodeVersion: '24.0.0',
+  });
+
+  const manualAdd = checks.find((check) => check.name === 'Agent Manual Add');
+  assert.equal(manualAdd.ok, false);
+  assert.equal(manualAdd.blocking, true);
   assert.equal(buildDoctorResult(checks).ok, false);
 });
 

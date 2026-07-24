@@ -13,7 +13,7 @@ Use socialmemory when the user asks about X posts they liked, bookmarked, saved,
 - Do not broaden scope beyond X likes and X bookmarks unless the user explicitly asks.
 - Never reveal, print, summarize, or log credentials, tokens, cookies, local browser session data, or environment variables.
 - Never ask the user to paste a token into chat. Manual-token setup is an advanced fallback only.
-- Do not add arbitrary new saved items as a core action. Prefer search, sync, read, notes, tags, result-set links, and status checks.
+- Do not add arbitrary new saved items. `save_x_to_socialmemory` is the only supported save action and accepts one X URL through Socialmemory's authoritative Manual Add engine.
 - Do not delete saved items.
 - X does not provide the exact time when someone pressed Like or Bookmark. Never invent, infer, or imply that timestamp.
 - `savedAt`, import time, sync time, and database insert/update time are not Like or Bookmark action time.
@@ -70,6 +70,15 @@ Use socialmemory when the user asks about X posts they liked, bookmarked, saved,
 - Use `add_saved_x_note` to append notes without replacing existing context.
 - Use `merge_saved_x_tags` to add tags without removing existing tags.
 - Keep notes and tags tied to the saved X post they describe.
+
+## Agent Manual Add
+
+- Call `save_x_to_socialmemory` only when the user explicitly asks to save one specific supported X post or X Article link.
+- Send only the URL plus an optional note or tags authored or requested by the user. Never supply post text, author, media, publication data, or other authoritative X content.
+- Do not automatically save search results, every link in a conversation, or a link merely because it looks useful.
+- Report the tool's immediate outcome exactly: accepted/enriching, already saved, metadata updated, restored, blocked, unsupported, or failed.
+- A tool error is a real failure. Never describe it as saved.
+- Do not continuously poll or promise a completion notification. Check status later only if the user asks.
 
 ## Setup Assumption
 

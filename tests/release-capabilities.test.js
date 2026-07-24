@@ -13,14 +13,16 @@ test('release capability check blocks npm publication when production Exact List
         capabilities: {
           syncProtocolV2: true,
           agentExactList: false,
+          agentManualAdd: true,
         },
+        capabilityMinimumVersions: { agentManualAdd: '0.3.0' },
       }), { status: 200, headers: { 'content-type': 'application/json' } }),
     }),
     /agentExactList.*unavailable/i,
   );
 });
 
-test('release capability check passes only when every MCP 0.2 production promise is globally available', async () => {
+test('release capability check passes only when every MCP production promise is globally available', async () => {
   const result = await checkReleaseCapabilities({
     baseUrl: 'https://socialmemory.dev',
     fetchImpl: async () => new Response(JSON.stringify({
@@ -29,7 +31,9 @@ test('release capability check passes only when every MCP 0.2 production promise
       capabilities: {
         syncProtocolV2: true,
         agentExactList: true,
+        agentManualAdd: true,
       },
+      capabilityMinimumVersions: { agentManualAdd: '0.3.0' },
     }), { status: 200, headers: { 'content-type': 'application/json' } }),
   });
 
@@ -38,6 +42,7 @@ test('release capability check passes only when every MCP 0.2 production promise
     capabilities: {
       syncProtocolV2: true,
       agentExactList: true,
+      agentManualAdd: true,
     },
   });
 });
@@ -53,7 +58,9 @@ test('release capability check blocks a candidate older than the backend minimum
         capabilities: {
           syncProtocolV2: true,
           agentExactList: true,
+          agentManualAdd: true,
         },
+        capabilityMinimumVersions: { agentManualAdd: '0.3.0' },
       }), { status: 200, headers: { 'content-type': 'application/json' } }),
     }),
     /requires MCP 0\.3\.0.*candidate is 0\.2\.0/i,

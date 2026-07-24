@@ -1,8 +1,37 @@
 // Generated from packages/x-archive-core/src. Do not edit this copy directly.
 const X_ORIGIN = 'https://x.com';
+const FIXED_IMAGE_EXTENSION = /\.(?:jpe?g|png|webp)$/iu;
+const FIXED_IMAGE_FORMAT = /^(?:jpe?g|png|webp)$/iu;
+const PLAYABLE_MEDIA_EXTENSION = /\.(?:gif|m3u8|m4v|mov|mp4|webm)$/iu;
+const FIXED_POST_MEDIA_PATH = /^\/(?:media|amplify_video_thumb|ext_tw_video_thumb|card_img)\//u;
 
 function clean(value) {
   return String(value || '').replace(/\s+/g, ' ').trim();
+}
+
+function isTechnicalXShortUrl(value) {
+  try {
+    const url = new URL(String(value || ''));
+    return url.protocol === 'https:'
+      && url.hostname.toLowerCase() === 't.co'
+      && /^\/[A-Za-z0-9]+\/?$/u.test(url.pathname);
+  } catch {
+    return false;
+  }
+}
+
+export function stripXEntityUrls(rawText, entityCollections = []) {
+  const technicalUrls = new Set(
+    entityCollections
+      .flatMap((collection) => (Array.isArray(collection) ? collection : []))
+      .map((entity) => entity?.url)
+      .filter(isTechnicalXShortUrl),
+  );
+
+  return Array.from(technicalUrls).reduce(
+    (current, shortUrl) => clean(current.split(shortUrl).join(' ')),
+    clean(rawText),
+  );
 }
 
 function normalizeUrl(value) {
@@ -28,13 +57,23 @@ function isAvatarUrl(url) {
 }
 
 function isLikelyXPostMediaUrl(url) {
-  const value = String(url || '').toLowerCase();
-  if (!value || isAvatarUrl(value) || value.startsWith('data:')) return false;
-  return value.includes('pbs.twimg.com/media/')
-    || value.includes('pbs.twimg.com/amplify_video_thumb/')
-    || value.includes('pbs.twimg.com/ext_tw_video_thumb/')
-    || value.includes('video.twimg.com')
-    || value.includes('pbs.twimg.com/card_img/');
+  try {
+    const parsed = new URL(String(url || ''));
+    if (
+      parsed.protocol !== 'https:'
+      || parsed.username
+      || parsed.password
+      || parsed.port
+      || parsed.hostname.toLowerCase() !== 'pbs.twimg.com'
+      || !FIXED_POST_MEDIA_PATH.test(parsed.pathname)
+      || PLAYABLE_MEDIA_EXTENSION.test(parsed.pathname)
+    ) return false;
+    const format = parsed.searchParams.get('format');
+    return FIXED_IMAGE_EXTENSION.test(parsed.pathname)
+      || FIXED_IMAGE_FORMAT.test(format || '');
+  } catch {
+    return false;
+  }
 }
 
 function extractAuthorAvatar(...candidates) {
@@ -81,29 +120,50 @@ function normalizeMaybeUrl(value) {
 
 function extractPostMedia({ legacy = {}, card = {} } = {}) {
   const candidates = [];
+  const typedCandidates = [];
   const mediaItems = legacy.extended_entities?.media || legacy.entities?.media || [];
   for (const media of mediaItems) {
+    const type = media?.type === 'animated_gif'
+      ? 'gif'
+      : media?.type === 'video' ? 'video' : 'image';
     [
       media?.media_url_https,
       media?.media_url,
       media?.preview_image_url,
       media?.video_info?.preview_image_url,
       media?.video_info?.poster_url,
-    ].forEach((value) => value && candidates.push(value));
+    ].forEach((value) => {
+      if (!value) return;
+      candidates.push(value);
+      typedCandidates.push({ type, url: value });
+    });
   }
   for (const value of (card?.legacy?.binding_values || card?.binding_values || [])) {
     const stringValue = value?.value?.string_value;
     if (stringValue) candidates.push(stringValue);
   }
   const mediaUrls = unique(candidates.map(normalizeUrl).filter(isLikelyXPostMediaUrl));
+  const normalizedMediaItems = [];
+  const seenMediaItems = new Set();
+  for (const candidate of typedCandidates) {
+    const url = normalizeUrl(candidate.url);
+    if (!isLikelyXPostMediaUrl(url) || seenMediaItems.has(url)) continue;
+    seenMediaItems.add(url);
+    normalizedMediaItems.push({ type: candidate.type, url });
+  }
   const mediaUrl = mediaUrls[0] || '';
   let mediaType = 'unknown';
   if (mediaItems.some((media) => media?.type === 'animated_gif')) mediaType = 'gif';
   else if (mediaItems.some((media) => media?.type === 'video')) mediaType = 'video';
   else if (mediaItems.some((media) => media?.type === 'photo')) mediaType = 'image';
+  else if (/animated[_-]?gif/iu.test(String(card?.legacy?.name || card?.name || card?.card_type || ''))) mediaType = 'gif';
+  else if (
+    /player|video/iu.test(String(card?.legacy?.name || card?.name || card?.card_type || ''))
+    || Boolean(findExactCardBinding(card, ['player_stream_url', 'player_url', 'video_url']))
+  ) mediaType = 'video';
   else if (mediaUrls.some((url) => url.includes('video_thumb') || url.includes('amplify_video_thumb'))) mediaType = 'video';
   else if (mediaUrls.length) mediaType = 'image';
-  return { mediaUrl, mediaUrls, mediaType };
+  return { mediaUrl, mediaUrls, mediaType, mediaItems: normalizedMediaItems };
 }
 
 function getCardBindingEntries(card = {}) {
@@ -153,18 +213,53 @@ function findCardBinding(card, keys) {
   return '';
 }
 
+function findExactCardBinding(card, keys) {
+  const normalizedKeys = keys.map((key) => String(key).toLowerCase());
+  const entries = getCardBindingEntries(card);
+  for (const candidate of normalizedKeys) {
+    const exact = entries.find((entry) => entry.key.toLowerCase() === candidate);
+    const exactValue = stringifyCardBindingValue(exact?.value);
+    if (exactValue) return exactValue;
+  }
+  return '';
+}
+
+function normalizeXCardActionUrl(value) {
+  const normalized = normalizeMaybeUrl(value);
+  if (!normalized) return '';
+  try {
+    const parsed = new URL(normalized);
+    if (
+      parsed.protocol !== 'https:'
+      || parsed.username
+      || parsed.password
+      || parsed.port
+      || !['x.com', 'www.x.com', 'twitter.com', 'www.twitter.com'].includes(
+        parsed.hostname.toLowerCase(),
+      )
+    ) return '';
+    return normalized;
+  } catch {
+    return '';
+  }
+}
+
 function extractCardContext(card = {}) {
   const context = compactObject({
     title: findCardBinding(card, ['title', 'card_title']),
     description: findCardBinding(card, ['description', 'card_description']),
-    url: normalizeMaybeUrl(findCardBinding(card, ['card_url', 'vanity_url', 'url', 'app_url_resolved'])),
-    imageUrl: normalizeMaybeUrl(findCardBinding(card, [
+    url: normalizeXCardActionUrl(findExactCardBinding(card, [
+      'card_url', 'vanity_url', 'url', 'app_url_resolved',
+    ])),
+    imageUrl: [
       'thumbnail_image_original',
       'thumbnail_image',
       'summary_photo_image',
       'photo_image_full_size_original',
       'image',
-    ])),
+    ].map((key) => findCardBinding(card, [key]))
+      .map(normalizeMaybeUrl)
+      .find(isLikelyXPostMediaUrl) || '',
     siteName: firstCleanPrimitive(card?.legacy?.name, card?.name, findCardBinding(card, ['site_name', 'provider_name', 'domain', 'vanity_url'])),
     cardType: firstCleanPrimitive(card?.legacy?.name, card?.name, card?.card_type),
   });
@@ -214,11 +309,10 @@ function getTweetText(tweet, legacy) {
     || legacy?.text
     || ''
   );
-  const shortUrls = [
-    ...(legacy?.entities?.media || []),
-    ...(legacy?.entities?.urls || []),
-  ].map((entity) => entity?.url).filter(Boolean);
-  return shortUrls.reduce((current, shortUrl) => clean(current.replace(shortUrl, '')), text);
+  return stripXEntityUrls(text, [
+    legacy?.entities?.media,
+    legacy?.entities?.urls,
+  ]);
 }
 
 function getPathValue(object, path) {
@@ -517,6 +611,7 @@ export function parseTweetResult(result, entry = {}, itemType = 'bookmark', opti
     quotePost,
     xArticle,
     card: cardContext,
+    media: media.mediaItems,
   });
   return {
     id: restId,
@@ -564,6 +659,7 @@ export function parseLegacyTweet(tweet = {}, options = {}) {
     sourcePayload: compactObject({
       collectedFrom: clean(options.collectedFrom) || 'x_likes_legacy',
       quotePost,
+      media: media.mediaItems,
       card: cardContext,
     }),
   };

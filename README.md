@@ -160,7 +160,7 @@ Show the current credential source and archive/sync status.
 
 `socialmemory doctor`
 
-Check Node.js, credential storage, credential presence, server capabilities, and whether the selected local browser profile is signed into X. A progressively rolled-out feature is reported honestly without blocking other staging checks. Release validation must use `socialmemory doctor --require-release-capabilities`, which fails if any capability promised by the MCP `0.2` release line is unavailable.
+Check Node.js, credential storage, credential presence, server capabilities, and whether the selected local browser profile is signed into X. A progressively rolled-out feature is reported honestly without blocking other staging checks. Release validation must use `socialmemory doctor --require-release-capabilities`, which fails if any capability promised by the current MCP release is unavailable.
 
 `socialmemory setup codex`
 
@@ -213,6 +213,10 @@ Batch-read the complete safe stored context for up to 20 candidate posts before 
 `add_saved_x_note`
 
 Append a note to one saved post.
+
+`save_x_to_socialmemory`
+
+Save one supported X post or X Article only after the user explicitly asks. The tool accepts one URL plus an optional user-authored note and tags. Socialmemory validates the URL and retrieves authoritative X content through its shared Manual Add engine; the agent never submits post text, author, media, or provider payloads. Failures use the MCP error signal and must not be reported as success.
 
 `merge_saved_x_tags`
 
