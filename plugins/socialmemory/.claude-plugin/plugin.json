@@ -1,7 +1,7 @@
 {
   "name": "socialmemory",
   "displayName": "Socialmemory",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Use saved X likes and bookmarks from socialmemory inside Claude Code.",
   "author": {
     "name": "Socialmemory"

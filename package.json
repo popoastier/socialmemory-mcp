@@ -1,7 +1,7 @@
 {
   "name": "@socialmemory/mcp",
-  "version": "0.3.0",
-  "description": "Use saved X likes and bookmarks from socialmemory inside Codex and Claude Code.",
+  "version": "0.4.0",
+  "description": "Use saved X likes and bookmarks from socialmemory inside Codex, Claude Code, and Cursor.",
   "type": "module",
   "license": "UNLICENSED",
   "homepage": "https://socialmemory.dev",
@@ -17,6 +17,7 @@
     "mcp",
     "codex",
     "claude-code",
+    "cursor",
     "x",
     "bookmarks"
   ],

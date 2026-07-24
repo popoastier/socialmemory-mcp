@@ -1,12 +1,24 @@
 import assert from 'node:assert/strict';
+import {
+  mkdir,
+  mkdtemp,
+  readFile,
+  rm,
+  writeFile,
+} from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import test from 'node:test';
 import {
   buildDoctorResult,
   commandLogout,
   commandSetupCodex,
+  commandSetupCursor,
+  mergeCursorMcpConfig,
   parseArgs,
   rememberXSessionForSetup,
   runDoctorChecks,
+  writeCursorMcpConfig,
 } from '../src/cli.js';
 
 function makeStorage() {
@@ -545,6 +557,423 @@ test('Codex setup installs the bundled socialmemory plugin and chooses profile b
   } finally {
     console.log = originalLog;
   }
+});
+
+test('Cursor global config creation uses the official global schema', async () => {
+  const writes = [];
+  const result = await writeCursorMcpConfig({
+    configPath: '/tmp/cursor-home/.cursor/mcp.json',
+    readFileFn: async () => {
+      const error = new Error('missing');
+      error.code = 'ENOENT';
+      throw error;
+    },
+    mkdirFn: async (directory, options) => {
+      writes.push({ type: 'mkdir', directory, options });
+    },
+    writeFileFn: async (filePath, content, options) => {
+      writes.push({ type: 'write', filePath, content, options });
+    },
+    renameFn: async (from, to) => {
+      writes.push({ type: 'rename', from, to });
+    },
+    tempSuffix: 'unit-test',
+  });
+
+  assert.equal(result.changed, true);
+  assert.equal(result.created, true);
+  assert.equal(writes[0].directory, '/tmp/cursor-home/.cursor');
+  const saved = JSON.parse(writes.find((entry) => entry.type === 'write').content);
+  assert.deepEqual(saved, {
+    mcpServers: {
+      socialmemory: {
+        command: 'npx',
+        args: ['-y', '--package', '@socialmemory/mcp@latest', 'socialmemory-mcp'],
+      },
+    },
+  });
+  assert.deepEqual(writes.at(-1), {
+    type: 'rename',
+    from: '/tmp/cursor-home/.cursor/mcp.json.unit-test.tmp',
+    to: '/tmp/cursor-home/.cursor/mcp.json',
+  });
+});
+
+test('Cursor global config merge preserves every unrelated value', () => {
+  const existing = {
+    inputs: [{ id: 'api-key', type: 'promptString' }],
+    mcpServers: {
+      filesystem: {
+        command: 'node',
+        args: ['/opt/filesystem/server.js'],
+        env: { MODE: 'readonly' },
+      },
+      socialmemory: {
+        command: 'old-command',
+        args: ['old-package'],
+        env: { KEEP_ME: 'only-on-unrelated-servers' },
+      },
+    },
+    customSetting: { nested: true },
+  };
+
+  const merged = mergeCursorMcpConfig(existing);
+
+  assert.deepEqual(merged.config.inputs, existing.inputs);
+  assert.deepEqual(merged.config.customSetting, existing.customSetting);
+  assert.deepEqual(merged.config.mcpServers.filesystem, existing.mcpServers.filesystem);
+  assert.deepEqual(merged.config.mcpServers.socialmemory, {
+    command: 'npx',
+    args: ['-y', '--package', '@socialmemory/mcp@latest', 'socialmemory-mcp'],
+  });
+  assert.equal(merged.changed, true);
+  assert.deepEqual(existing.mcpServers.socialmemory, {
+    command: 'old-command',
+    args: ['old-package'],
+    env: { KEEP_ME: 'only-on-unrelated-servers' },
+  });
+});
+
+test('Cursor global config rerun is idempotent', () => {
+  const first = mergeCursorMcpConfig({
+    mcpServers: {
+      unrelated: { url: 'https://example.com/mcp' },
+    },
+  });
+  const second = mergeCursorMcpConfig(first.config);
+
+  assert.equal(first.changed, true);
+  assert.equal(second.changed, false);
+  assert.deepEqual(second.config, first.config);
+});
+
+test('Cursor global config is created and safely rerun on disk', async (t) => {
+  const temporaryHome = await mkdtemp(path.join(tmpdir(), 'socialmemory-cursor-'));
+  t.after(() => rm(temporaryHome, { recursive: true, force: true }));
+  const configPath = path.join(temporaryHome, '.cursor', 'mcp.json');
+  await mkdir(path.dirname(configPath), { recursive: true });
+  await writeFile(configPath, `${JSON.stringify({
+    mcpServers: {
+      unrelated: {
+        command: 'node',
+        args: ['/opt/unrelated/server.js'],
+        env: { PRESERVE: 'yes' },
+      },
+    },
+    editorSetting: { preserved: true },
+  }, null, 2)}\n`);
+
+  const first = await writeCursorMcpConfig({ configPath, tempSuffix: 'first' });
+  const firstContents = await readFile(configPath, 'utf8');
+  const firstConfig = JSON.parse(firstContents);
+  const second = await writeCursorMcpConfig({ configPath, tempSuffix: 'second' });
+  const secondContents = await readFile(configPath, 'utf8');
+
+  assert.equal(first.changed, true);
+  assert.equal(first.created, false);
+  assert.deepEqual(firstConfig.editorSetting, { preserved: true });
+  assert.deepEqual(firstConfig.mcpServers.unrelated, {
+    command: 'node',
+    args: ['/opt/unrelated/server.js'],
+    env: { PRESERVE: 'yes' },
+  });
+  assert.deepEqual(firstConfig.mcpServers.socialmemory, {
+    command: 'npx',
+    args: ['-y', '--package', '@socialmemory/mcp@latest', 'socialmemory-mcp'],
+  });
+  assert.equal(second.changed, false);
+  assert.equal(secondContents, firstContents);
+});
+
+test('Cursor setup safely configures the global file and logs in as Cursor', async () => {
+  const lifecycle = [];
+  const loginFlags = [];
+  const selectionFlags = [];
+  const doctorFlags = [];
+  const code = await commandSetupCursor({
+    baseUrl: 'https://socialmemory.dev',
+    browser: 'chrome',
+    sessionId: 'chrome-default',
+    cursorConfigPath: '/tmp/cursor-home/.cursor/mcp.json',
+  }, {
+    rememberXSessionForSetupFn: async (flags) => {
+      lifecycle.push('remember');
+      selectionFlags.push(flags);
+      return 0;
+    },
+    writeCursorMcpConfigFn: async ({ configPath }) => {
+      lifecycle.push(`config:${configPath}`);
+      return { changed: true, created: false, configPath };
+    },
+    loginFn: async (flags) => {
+      lifecycle.push('login');
+      loginFlags.push(flags);
+      return 0;
+    },
+    doctorFn: async (flags) => {
+      lifecycle.push('doctor');
+      doctorFlags.push(flags);
+      return 0;
+    },
+    statusFn: async () => {
+      lifecycle.push('status');
+      return 0;
+    },
+  });
+
+  assert.equal(code, 0);
+  assert.deepEqual(lifecycle, [
+    'remember',
+    'config:/tmp/cursor-home/.cursor/mcp.json',
+    'login',
+    'doctor',
+    'status',
+  ]);
+  assert.equal(selectionFlags[0].browser, 'chrome');
+  assert.equal(selectionFlags[0].sessionId, 'chrome-default');
+  assert.equal(loginFlags[0].clientName, 'Cursor');
+  assert.equal(loginFlags[0].baseUrl, 'https://socialmemory.dev');
+  assert.equal(loginFlags[0].sessionId, 'chrome-default');
+  assert.equal(doctorFlags[0].sessionId, 'chrome-default');
+});
+
+test('Cursor setup honors a saved X profile before config, login, doctor, and status', async () => {
+  const lifecycle = [];
+  const sessions = [
+    {
+      browser: 'Chrome',
+      profileLabel: 'Chrome / Personal',
+      sessionId: 'chrome-personal',
+      xHandle: 'pum',
+    },
+    {
+      browser: 'Chrome',
+      profileLabel: 'Chrome / Work',
+      sessionId: 'chrome-work',
+      xHandle: 'work',
+    },
+  ];
+  const originalLog = console.log;
+  console.log = () => {};
+  try {
+    const code = await commandSetupCursor({
+      baseUrl: 'https://socialmemory.dev',
+      cursorConfigPath: '/tmp/cursor-home/.cursor/mcp.json',
+    }, {
+      rememberXSessionForSetupFn: (flags) => rememberXSessionForSetup(flags, {
+        discoverXSyncSessionsFn: async () => {
+          lifecycle.push('discover');
+          return sessions;
+        },
+        loadXSessionPreferenceFn: async () => ({
+          sessionId: 'chrome-work',
+          xHandle: 'work',
+        }),
+        saveXSessionPreferenceFn: async () => {
+          throw new Error('the saved preference should be reused');
+        },
+        isInteractive: false,
+      }),
+      writeCursorMcpConfigFn: async ({ configPath }) => {
+        lifecycle.push('config');
+        return { changed: false, created: false, configPath };
+      },
+      loginFn: async (flags) => {
+        lifecycle.push(`login:${flags.clientName}`);
+        return 0;
+      },
+      doctorFn: async () => {
+        lifecycle.push('doctor');
+        return 0;
+      },
+      statusFn: async () => {
+        lifecycle.push('status');
+        return 0;
+      },
+    });
+
+    assert.equal(code, 0);
+    assert.deepEqual(lifecycle, [
+      'discover',
+      'config',
+      'login:Cursor',
+      'doctor',
+      'status',
+    ]);
+  } finally {
+    console.log = originalLog;
+  }
+});
+
+test('Cursor setup supports interactive multiple-profile selection before config', async () => {
+  const lifecycle = [];
+  const sessions = [
+    {
+      browser: 'Chrome',
+      profileLabel: 'Chrome / Personal',
+      sessionId: 'chrome-personal',
+      xHandle: 'pum',
+    },
+    {
+      browser: 'Chrome',
+      profileLabel: 'Chrome / Work',
+      sessionId: 'chrome-work',
+      xHandle: 'work',
+    },
+  ];
+  const originalLog = console.log;
+  console.log = () => {};
+  try {
+    const code = await commandSetupCursor({
+      baseUrl: 'https://socialmemory.dev',
+      cursorConfigPath: '/tmp/cursor-home/.cursor/mcp.json',
+    }, {
+      rememberXSessionForSetupFn: (flags) => rememberXSessionForSetup(flags, {
+        discoverXSyncSessionsFn: async () => {
+          lifecycle.push('discover');
+          return sessions;
+        },
+        loadXSessionPreferenceFn: async () => null,
+        promptForXSessionFn: async (choices) => {
+          lifecycle.push('prompt');
+          return choices[1];
+        },
+        saveXSessionPreferenceFn: async (session) => {
+          lifecycle.push(`save:${session.sessionId}`);
+          return { preference: session, path: '/tmp/x-session.json' };
+        },
+        isInteractive: true,
+      }),
+      writeCursorMcpConfigFn: async ({ configPath }) => {
+        lifecycle.push('config');
+        return { changed: true, created: false, configPath };
+      },
+      loginFn: async () => {
+        lifecycle.push('login');
+        return 0;
+      },
+      doctorFn: async () => {
+        lifecycle.push('doctor');
+        return 0;
+      },
+      statusFn: async () => {
+        lifecycle.push('status');
+        return 0;
+      },
+    });
+
+    assert.equal(code, 0);
+    assert.deepEqual(lifecycle, [
+      'discover',
+      'prompt',
+      'save:chrome-work',
+      'config',
+      'login',
+      'doctor',
+      'status',
+    ]);
+  } finally {
+    console.log = originalLog;
+  }
+});
+
+test('Cursor setup stops before every mutation when profile selection is ambiguous noninteractively', async () => {
+  const lifecycle = [];
+  const logs = [];
+  const originalLog = console.log;
+  console.log = (message = '') => {
+    logs.push(String(message));
+  };
+  try {
+    const code = await commandSetupCursor({
+      _: ['cursor'],
+      baseUrl: 'https://socialmemory.dev',
+      cursorConfigPath: '/tmp/cursor-home/.cursor/mcp.json',
+    }, {
+      rememberXSessionForSetupFn: (flags) => rememberXSessionForSetup(flags, {
+        discoverXSyncSessionsFn: async () => {
+          lifecycle.push('discover');
+          return [
+            {
+              browser: 'Chrome',
+              profileLabel: 'Chrome / Personal',
+              sessionId: 'chrome-personal',
+              xHandle: 'pum',
+            },
+            {
+              browser: 'Chrome',
+              profileLabel: 'Chrome / Work',
+              sessionId: 'chrome-work',
+              xHandle: 'work',
+            },
+          ];
+        },
+        loadXSessionPreferenceFn: async () => null,
+        saveXSessionPreferenceFn: async () => {
+          lifecycle.push('save');
+          return {};
+        },
+        isInteractive: false,
+      }),
+      writeCursorMcpConfigFn: async () => {
+        lifecycle.push('config');
+        return {};
+      },
+      loginFn: async () => {
+        lifecycle.push('login');
+        return 0;
+      },
+      doctorFn: async () => {
+        lifecycle.push('doctor');
+        return 0;
+      },
+      statusFn: async () => {
+        lifecycle.push('status');
+        return 0;
+      },
+    });
+
+    assert.equal(code, 1);
+    assert.deepEqual(lifecycle, ['discover']);
+    assert.equal(
+      logs.some((line) => line.includes('socialmemory setup cursor --base-url https://socialmemory.dev --session-id chrome-work')),
+      true,
+    );
+    assert.equal(logs.some((line) => line.includes('socialmemory setup codex')), false);
+  } finally {
+    console.log = originalLog;
+  }
+});
+
+test('Codex setup browser login uses the explicit Codex client name', async () => {
+  const loginFlags = [];
+  const code = await commandSetupCodex({
+    marketplaceSource: '/tmp/socialmemory-package',
+  }, {
+    execCommand: async () => ({ stdout: '', stderr: '' }),
+    loginFn: async (flags) => {
+      loginFlags.push(flags);
+      return 0;
+    },
+    rememberXSessionForSetupFn: async () => 0,
+    doctorFn: async () => 0,
+    statusContextFn: async () => ({
+      credential,
+      payload: {
+        archive: { totalSavedItems: 1 },
+        latestRun: {
+          protocolVersion: 2,
+          status: 'success',
+          completionReason: 'all_sources_complete',
+        },
+      },
+    }),
+    statusFn: async () => 0,
+    prepareMarketplaceSourceFn: async () => '/tmp/socialmemory-clean-marketplace',
+  });
+
+  assert.equal(code, 0);
+  assert.equal(loginFlags[0].clientName, 'Codex');
 });
 
 test('Codex setup runs a full first sync when the archive is empty', async () => {

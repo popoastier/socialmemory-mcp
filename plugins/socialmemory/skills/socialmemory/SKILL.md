@@ -82,6 +82,6 @@ Use socialmemory when the user asks about X posts they liked, bookmarked, saved,
 
 ## Setup Assumption
 
-Assume the user has the new `socialmemory login` flow available. That login stores private access locally for the MCP connector. If the connector reports that it is not logged in, tell the user to run `socialmemory login` and continue with Google.
+Assume the user has the new `socialmemory login` flow available. That login stores private access locally for the MCP connector shared by Codex, Claude Code, and Cursor. If the connector reports that it is not logged in, tell the user to run `socialmemory login` and continue with Google.
 
 Manual token setup is an advanced fallback only. If it is needed, keep the token out of chat and store it only in MCP configuration or an environment variable.

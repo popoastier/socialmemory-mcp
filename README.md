@@ -1,10 +1,10 @@
 # @socialmemory/mcp
 
-Use saved X likes and bookmarks from socialmemory inside Codex and Claude Code.
+Use saved X likes and bookmarks from socialmemory inside Codex, Claude Code, and Cursor.
 
-This package covers the Agent Access path for Codex and Claude Code. The web app and Chrome extension are separate product surfaces that use the same socialmemory archive.
+This package covers the Agent Access path for Codex, Claude Code, and Cursor. The web app and Chrome extension are separate product surfaces that use the same socialmemory archive.
 
-It lets local agents such as Codex and Claude Code:
+It lets local agents such as Codex, Claude Code, and Cursor:
 
 - search a user's saved X likes and bookmarks
 - refresh saved X likes and bookmarks from the local browser session
@@ -132,6 +132,18 @@ claude mcp add --transport stdio \
 
 Restart Claude Code or run `/mcp` after adding the connector.
 
+## Cursor Setup
+
+The socialmemory web app generates the full command on the `Agent Access` page under `Set up Cursor`.
+
+Run the generated setup command:
+
+```bash
+npx -y --package @socialmemory/mcp@0.4.0 socialmemory setup cursor --base-url https://socialmemory.dev
+```
+
+The command safely merges the `socialmemory` entry into Cursor's official global configuration at `~/.cursor/mcp.json`. It preserves unrelated Cursor MCP entries and other top-level configuration, opens the normal browser-approved socialmemory login with the client name `Cursor`, and finishes with `doctor` and `status` checks. Rerunning the command keeps the same configuration instead of creating duplicates.
+
 ## Environment Variables
 
 `SOCIALMEMORY_AGENT_TOKEN` is optional. It is an advanced fallback and takes priority over the local stored credential.
@@ -165,6 +177,10 @@ Check Node.js, credential storage, credential presence, server capabilities, and
 `socialmemory setup codex`
 
 Install socialmemory in Codex, choose the local X account/profile to use for sync, run browser login, verify setup with `doctor`, and start or continue a full first sync. If saved posts are already usable, setup succeeds while clearly reporting that the import is still incomplete. Only a v2 run with every required source finished is called complete.
+
+`socialmemory setup cursor`
+
+Add socialmemory to Cursor's global MCP configuration without changing unrelated entries, run browser-approved login with the Cursor client name, and verify the connection with `doctor` and `status`.
 
 `socialmemory sync`
 

@@ -54,6 +54,10 @@ export async function checkReleaseCapabilities({
   if (compareVersions(packageVersion, manualAddMinimum) < 0) {
     throw new Error(`Agent Manual Add requires MCP ${manualAddMinimum}, but the candidate is ${packageVersion}; npm publication is blocked.`);
   }
+  const cursorSetupMinimum = String(payload?.capabilityMinimumVersions?.cursorSetup || '');
+  if (cursorSetupMinimum && compareVersions(packageVersion, cursorSetupMinimum) < 0) {
+    throw new Error(`Cursor setup requires MCP ${cursorSetupMinimum}, but the candidate is ${packageVersion}; npm publication is blocked.`);
+  }
 
   return { ok: true, capabilities };
 }

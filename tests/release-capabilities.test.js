@@ -66,3 +66,26 @@ test('release capability check blocks a candidate older than the backend minimum
     /requires MCP 0\.3\.0.*candidate is 0\.2\.0/i,
   );
 });
+
+test('release capability check honors the Cursor setup minimum when the backend exposes it', async () => {
+  await assert.rejects(
+    checkReleaseCapabilities({
+      baseUrl: 'https://socialmemory.dev',
+      packageVersion: '0.3.0',
+      fetchImpl: async () => new Response(JSON.stringify({
+        minimumMcpVersion: '0.2.0',
+        releaseReady: true,
+        capabilities: {
+          syncProtocolV2: true,
+          agentExactList: true,
+          agentManualAdd: true,
+        },
+        capabilityMinimumVersions: {
+          agentManualAdd: '0.3.0',
+          cursorSetup: '0.4.0',
+        },
+      }), { status: 200, headers: { 'content-type': 'application/json' } }),
+    }),
+    /Cursor setup requires MCP 0\.4\.0.*candidate is 0\.3\.0/i,
+  );
+});

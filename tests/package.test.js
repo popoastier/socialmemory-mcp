@@ -21,6 +21,21 @@ test('MCP server metadata version matches the npm package version', async () => 
   assert.match(syncSource, new RegExp(`MCP_CLIENT_VERSION = '${packageJson.version}'`));
 });
 
+test('package metadata and CLI help include Cursor as a supported first-class application', async () => {
+  const packageJson = await readJson('../package.json');
+  const cli = await fs.readFile(new URL('../src/cli.js', import.meta.url), 'utf8');
+  const readme = await fs.readFile(new URL('../README.md', import.meta.url), 'utf8');
+
+  assert.equal(packageJson.version, '0.4.0');
+  assert.match(packageJson.description, /Cursor/);
+  assert.equal(packageJson.keywords.includes('cursor'), true);
+  assert.match(
+    cli,
+    /socialmemory setup cursor \[--base-url URL\] \[--browser chrome\|chromium\|brave\|edge\] \[--x-handle HANDLE\] \[--session-id ID\]/,
+  );
+  assert.match(readme, /## Cursor Setup/);
+});
+
 test('MCP search exposes candidates for agent judgment instead of a generated answer', async () => {
   const source = await fs.readFile(new URL('../src/index.js', import.meta.url), 'utf8');
 

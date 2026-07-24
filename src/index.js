@@ -22,7 +22,7 @@ import {
 import { runAgentManualAdd } from './manual-add.js';
 import { syncXMemory } from './x-sync.js';
 
-const SERVER_VERSION = '0.3.0';
+const SERVER_VERSION = '0.4.0';
 
 const server = new Server(
   {

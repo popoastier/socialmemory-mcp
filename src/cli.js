@@ -1,7 +1,14 @@
 #!/usr/bin/env node
 import { execFile } from 'node:child_process';
 import { realpathSync } from 'node:fs';
-import { cp, mkdir, rm } from 'node:fs/promises';
+import {
+  cp,
+  mkdir,
+  readFile,
+  rename,
+  rm,
+  writeFile,
+} from 'node:fs/promises';
 import { homedir } from 'node:os';
 import path from 'node:path';
 import { createInterface } from 'node:readline/promises';
@@ -42,6 +49,7 @@ Commands:
   socialmemory doctor [--json] [--require-release-capabilities] [--browser chrome|chromium|brave|edge] [--x-handle HANDLE] [--session-id ID]
   socialmemory sync [--mode recent|full] [--force] [--browser chrome|chromium|brave|edge] [--x-handle HANDLE] [--session-id ID]
   socialmemory setup codex [--base-url URL] [--browser chrome|chromium|brave|edge] [--x-handle HANDLE] [--session-id ID]
+  socialmemory setup cursor [--base-url URL] [--browser chrome|chromium|brave|edge] [--x-handle HANDLE] [--session-id ID]
 
 Advanced fallback:
   ${ENV_AGENT_TOKEN}=... socialmemory status`;
@@ -136,6 +144,76 @@ async function prepareCodexMarketplaceSource(source = getPackageRoot()) {
   return marketplaceRoot;
 }
 
+const CURSOR_SOCIALMEMORY_SERVER = Object.freeze({
+  command: 'npx',
+  args: ['-y', '--package', '@socialmemory/mcp@latest', 'socialmemory-mcp'],
+});
+
+function isPlainObject(value) {
+  return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+}
+
+export function mergeCursorMcpConfig(existingConfig = {}) {
+  if (!isPlainObject(existingConfig)) {
+    throw new Error('Cursor global MCP configuration must contain one JSON object.');
+  }
+  if (existingConfig.mcpServers !== undefined && !isPlainObject(existingConfig.mcpServers)) {
+    throw new Error('Cursor global MCP configuration has an invalid `mcpServers` value.');
+  }
+
+  const existingServers = existingConfig.mcpServers || {};
+  const currentSocialmemory = existingServers.socialmemory;
+  const changed = JSON.stringify(currentSocialmemory) !== JSON.stringify(CURSOR_SOCIALMEMORY_SERVER);
+  return {
+    changed,
+    config: {
+      ...existingConfig,
+      mcpServers: {
+        ...existingServers,
+        socialmemory: {
+          command: CURSOR_SOCIALMEMORY_SERVER.command,
+          args: [...CURSOR_SOCIALMEMORY_SERVER.args],
+        },
+      },
+    },
+  };
+}
+
+export async function writeCursorMcpConfig({
+  configPath = path.join(homedir(), '.cursor', 'mcp.json'),
+  readFileFn = readFile,
+  mkdirFn = mkdir,
+  writeFileFn = writeFile,
+  renameFn = rename,
+  tempSuffix = `${process.pid}-${Date.now()}`,
+} = {}) {
+  let existingConfig = {};
+  let created = false;
+  try {
+    const source = await readFileFn(configPath, 'utf8');
+    try {
+      existingConfig = JSON.parse(source);
+    } catch {
+      throw new Error(`Cursor global MCP configuration is not valid JSON: ${configPath}`);
+    }
+  } catch (error) {
+    if (error?.code !== 'ENOENT') throw error;
+    created = true;
+  }
+
+  const merged = mergeCursorMcpConfig(existingConfig);
+  if (!merged.changed) {
+    return { changed: false, created: false, configPath, config: merged.config };
+  }
+
+  const directory = path.dirname(configPath);
+  const temporaryPath = `${configPath}.${tempSuffix}.tmp`;
+  await mkdirFn(directory, { recursive: true, mode: 0o700 });
+  await writeFileFn(temporaryPath, `${JSON.stringify(merged.config, null, 2)}\n`, { mode: 0o600 });
+  await renameFn(temporaryPath, configPath);
+  return { changed: true, created, configPath, config: merged.config };
+}
+
 function isBrowserName(value) {
   return ['chrome', 'chromium', 'brave', 'edge'].includes(value);
 }
@@ -187,6 +265,7 @@ function formatXSessionOption(session) {
 }
 
 function buildSetupCommand(flags = {}, session = {}) {
+  const setupTarget = flags._?.[0] === 'cursor' ? 'cursor' : 'codex';
   const command = [
     'npx',
     '-y',
@@ -194,7 +273,7 @@ function buildSetupCommand(flags = {}, session = {}) {
     '@socialmemory/mcp@latest',
     'socialmemory',
     'setup',
-    'codex',
+    setupTarget,
   ];
   const baseUrl = normalizeBaseUrl(flags.baseUrl || process.env[ENV_BASE_URL] || DEFAULT_BASE_URL);
   command.push('--base-url', baseUrl);
@@ -718,7 +797,7 @@ export async function commandSetupCodex(flags, {
   if (selectionCode !== 0) return selectionCode;
 
   console.log('Opening socialmemory login...');
-  const loginCode = await loginFn(flags);
+  const loginCode = await loginFn({ ...flags, clientName: 'Codex' });
   if (loginCode !== 0) return loginCode;
 
   console.log('Checking socialmemory setup...');
@@ -763,10 +842,51 @@ export async function commandSetupCodex(flags, {
   return 1;
 }
 
+export async function commandSetupCursor(flags, {
+  writeCursorMcpConfigFn = writeCursorMcpConfig,
+  loginFn = commandLogin,
+  doctorFn = commandDoctor,
+  statusFn = commandStatus,
+  rememberXSessionForSetupFn = rememberXSessionForSetup,
+} = {}) {
+  applyBaseUrlFlag(flags);
+  const configPath = flags.cursorConfigPath || path.join(homedir(), '.cursor', 'mcp.json');
+
+  console.log('Checking local X accounts...');
+  const selectionCode = await rememberXSessionForSetupFn(flags);
+  if (selectionCode !== 0) return selectionCode;
+
+  console.log('Adding socialmemory to Cursor...');
+  const configResult = await writeCursorMcpConfigFn({ configPath });
+  if (configResult.changed) {
+    console.log(configResult.created
+      ? 'Created Cursor global MCP configuration with socialmemory.'
+      : 'Updated the socialmemory entry in Cursor global MCP configuration. Other entries were kept.');
+  } else {
+    console.log('Cursor global MCP configuration already has the current socialmemory entry.');
+  }
+
+  console.log('Opening socialmemory login...');
+  const loginCode = await loginFn({ ...flags, clientName: 'Cursor' });
+  if (loginCode !== 0) return loginCode;
+
+  console.log('Checking socialmemory setup...');
+  const doctorCode = await doctorFn({ ...flags, json: false });
+  if (doctorCode !== 0) return doctorCode;
+
+  const statusCode = await statusFn({ ...flags, json: false });
+  if (statusCode !== 0) return statusCode;
+
+  console.log('');
+  console.log('Done. Socialmemory is configured for Cursor.');
+  return 0;
+}
+
 async function commandSetup(flags) {
   const target = flags._[0] || '';
   if (target === 'codex') return commandSetupCodex(flags);
-  console.error('Unknown setup target. Use: socialmemory setup codex');
+  if (target === 'cursor') return commandSetupCursor(flags);
+  console.error('Unknown setup target. Use: socialmemory setup codex or socialmemory setup cursor');
   return 1;
 }
 
